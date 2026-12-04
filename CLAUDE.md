@@ -42,8 +42,14 @@ Client smoke test without a monitor: `xvfb-run -a ./gradlew runClient` in the ba
 through the title screen (`screen.click` on widget indexes) into a new world. The full agent path (MCP server over
 stdio → client bridge → world) is covered by `ALLAY_TOKEN_FILE=mod/run/config/allaymcp/client-token.txt node
 mcp/scripts/e2e-client.mjs` (run `npm run build` first). It creates a world and exercises reads, crafting, placing,
-inspection, blueprints, events and failure reporting. GameTest coordinates: relative y=0 is
-the structure block layer, so the template's floor is y=1 and feet stand at y=2.
+inspection, blueprints, events and failure reporting. GameTest coordinates: relative y=0 is the structure block
+layer, so the template's floor is y=1 and feet stand at y=2.
+
+Play-testing against a real modpack: put the pack's files in an instance folder (mods/, config/, kubejs/ ...) outside
+the repo, run `./gradlew runPackClient -PpackDir=<instance>` (optional `-PpackMemory=8G`) under `xvfb-run`, then
+`ALLAY_TOKEN_FILE=<instance>/config/allaymcp/client-token.txt node mcp/scripts/mcp-shell.mjs` (one MCP session kept
+open on 127.0.0.1:25590) and call tools with `node mcp/scripts/mcp-shell.mjs call <tool> '<json>'`. Write findings
+to `docs/playtests/`.
 
 Wiring into Claude Code:
 `claude mcp add allay -e ALLAY_TOKEN_FILE=<gamedir>/config/allaymcp/client-token.txt -- node <repo>/mcp/dist/index.js`
@@ -78,8 +84,10 @@ dev.allay
 │                              ResourceManagers (client assets + server data) off-thread; knowledge.* methods
 ├─ adapters/                   data-driven machine adapters (built-ins in resources/allay_adapters, user files
 │                              in config/allaymcp/adapters) applied by menu.get and world.inspect
+├─ integration/                optional mod integrations by reflection only (Reflect helper); ftbquests/ = quests.*
+│                              read from the client's synced quest file, claims/submits via FTB's own messages
 └─ mixin/                      PlayerListMixin (bot listener + respawn); client/: GuiGraphics/Screen/Gui
-                               text capture
+                               text capture, ScreenModifierMixin (ForcedModifiers: synthetic shift/ctrl/alt)
 ```
 
 ### Operating modes (reported by `rpc.hello`)
@@ -131,6 +139,8 @@ dev.allay
 * JSON output is compact and uses snake_case keys. Item stacks go through `Serializers.item(...)`, positions
   through `Serializers.pos(...)`. Omit empty/default fields.
 * Errors are `RpcException` with a code from `docs/protocol.md`. Put machine-readable detail in `data`.
+* Every parameter a handler reads must be declared in its `Schema`: the dispatcher rejects undeclared parameters
+  (except `actor`, and `timeout_s` on long methods) and missing required ones.
 * Optional mod integrations: use `ModList.get().isLoaded("modid")` and keep each integration in its own
   class so its types are only loaded when the mod is present. Prefer the data-driven adapter format and
   reflection over hard compile dependencies.

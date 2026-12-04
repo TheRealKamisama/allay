@@ -46,6 +46,7 @@ names use `_` instead of `.`.
 | Actions | `action_move_to`, `action_mine`, `action_mine_many`, `action_place`, `action_use_block`, `action_use_item`, `action_attack`, `action_interact_entity`, `action_collect_items`, `action_stop` | Pathfinding, mining with tool choice, placing, using and fighting, all within player reach |
 | Menus | `menu_get`, `menu_click`, `menu_transfer`, `menu_button`, `menu_craft`, `menu_close` | Any container GUI by slot; crafting by item name |
 | Screens | `screen_get`, `screen_click`, `screen_type`, `screen_key`, `screen_scroll`, `hud_get`, `keys_list`, `keys_press` | Read and drive any mod GUI or HUD as text and widgets, and trigger mod key bindings |
+| Quests | `quests_chapters`, `quests_list`, `quests_get`, `quests_claim`, `quests_submit` | FTB Quests progress: what is done, unlocked and claimable, task progress, claiming rewards (when FTB Quests is installed) |
 | Building | `build_blueprint`, `build_verify` | Build structures from a compact blueprint with correct orientation, then check them |
 | Bots | `bot_spawn`, `bot_list`, `bot_select`, `bot_despawn` | Server-side players driven by the agent |
 | Admin | `admin_command`, `chat_send`, `chat_command` | Commands, with vanilla permissions |
@@ -125,6 +126,8 @@ Patterns may end in `:*` to match a whole namespace. A file may contain one adap
 - [x] Universal layer: capability enumeration, guide books/quests, data-driven adapters
 - [ ] CC:Tweaked: read and type into computer terminals
 - [x] Agent helpers: blueprints with orientation matching, summaries, events, end-to-end MCP test
+- [ ] Modpack play-tests: FTB OceanBlock 2 started, see [docs/playtests](docs/playtests/); `quests.*` still to be
+  verified in game
 
 ## License
 
