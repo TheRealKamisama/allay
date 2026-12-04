@@ -49,7 +49,8 @@ public final class CollectTask implements TaskRunner.Task {
         ItemEntity nearest = items.stream().min(Comparator.comparingDouble(e -> e.distanceToSqr(a.player()))).get();
         if (nearest != chasing || move == null) {
             chasing = nearest;
-            move = MoveTask.near(a, nearest.blockPosition(), 0.0, false);
+            // Pickup reaches ~1 block around the player; a small search keeps hopeless items cheap.
+            move = MoveTask.near(a, nearest.blockPosition(), 1.0, false, 3_000);
         }
         try {
             if (move.tick(tick) != null) move = null;
@@ -65,6 +66,11 @@ public final class CollectTask implements TaskRunner.Task {
         a.stopMoving();
         JsonObject o = new JsonObject();
         o.addProperty("done", true);
+        int left = a.level().getEntitiesOfClass(ItemEntity.class, new AABB(center, center).inflate(radius), ItemEntity::isAlive).size();
+        if (left > 0) {
+            o.addProperty("items_left_behind", left);
+            o.addProperty("note", "some drops could not be reached (walled in or out of reach); see world_entities");
+        }
         return o;
     }
 

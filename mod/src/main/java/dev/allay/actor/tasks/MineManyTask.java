@@ -28,6 +28,7 @@ public final class MineManyTask implements TaskRunner.Task {
     private final Set<BlockPos> skip = new HashSet<>();
     private final JsonArray failures = new JsonArray();
     private int mined;
+    private int leftBehind;
     private Map<String, Integer> before = Map.of();
     private boolean startedInv;
 
@@ -63,8 +64,10 @@ public final class MineManyTask implements TaskRunner.Task {
             current = new MineTask(a, next, true, collect);
         }
         try {
-            if (current.tick(tick) != null) {
+            Object r = current.tick(tick);
+            if (r != null) {
                 mined++;
+                if (r instanceof JsonObject o && o.has("items_left_behind")) leftBehind += o.get("items_left_behind").getAsInt();
                 current = null;
             }
         } catch (RpcException e) {
@@ -102,6 +105,7 @@ public final class MineManyTask implements TaskRunner.Task {
         o.addProperty("requested", count);
         if (exhausted) o.addProperty("note", "no more matching blocks within radius " + radius);
         if (!failures.isEmpty()) o.add("failures", failures);
+        if (leftBehind > 0) o.addProperty("note", "some drops were left on the ground (unreachable); check world_entities type item");
         o.add("inventory_change", Inv.diff(before, Inv.counts(a.player())));
         return o;
     }

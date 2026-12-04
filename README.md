@@ -78,9 +78,10 @@ Point `ALLAY_CONFIG` at it, or keep it in the working directory.
 ## Roadmap
 
 - [x] Protocol, MCP server with dynamic tools, crafting planner
-- [ ] Core bridge: auth, JSON-RPC, main-thread executor, read methods
-- [ ] Client actions: pathfinding, mining, placing, menus, crafting, keys, screen capture
-- [ ] Server mode: server bridge, capability/NBT introspection, tunnel, bot players
+- [x] Core bridge: auth, JSON-RPC, main-thread executor, read methods
+- [x] Actions: pathfinding, mining, placing, menus, crafting, keys, virtual screen (client and bots)
+- [x] Bot players on the server bridge
+- [ ] Server mode: capability/NBT introspection, client↔server tunnel, admin commands
 - [ ] Universal layer: capability enumeration, guide books/quests, data-driven adapters, CC:Tweaked
 - [ ] Agent helpers: blueprints, summaries, events
 

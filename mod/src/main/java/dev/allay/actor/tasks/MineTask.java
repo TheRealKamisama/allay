@@ -101,8 +101,11 @@ public final class MineTask implements TaskRunner.Task {
             }
             case COLLECT -> {
                 // Drops spawn a tick later; CollectTask waits for them.
-                if (collector.tick(tick) == null) return null;
-                return result(tick);
+                Object r = collector.tick(tick);
+                if (r == null) return null;
+                JsonObject o = result(tick);
+                if (r instanceof JsonObject c && c.has("items_left_behind")) o.add("items_left_behind", c.get("items_left_behind"));
+                return o;
             }
         }
         return null;

@@ -102,6 +102,7 @@ public final class ClientBridge extends GameHost {
     }
 
     private void onOpen(Session s) {
+        TextCapture.enabled = true;
         main.execute(() -> {
             if (AllayConfig.CLIENT_NO_PAUSE.get() && savedPauseOnLostFocus == null) {
                 var opts = Minecraft.getInstance().options;
@@ -114,6 +115,7 @@ public final class ClientBridge extends GameHost {
     private void onClose(Session s) {
         main.execute(() -> {
             if (!hasSessions()) {
+                TextCapture.enabled = false;
                 ClientActor.INSTANCE.tasks().cancel("agent disconnected");
                 if (savedPauseOnLostFocus != null) {
                     Minecraft.getInstance().options.pauseOnLostFocus = savedPauseOnLostFocus;
@@ -128,6 +130,7 @@ public final class ClientBridge extends GameHost {
         main.setBudgetMillis(AllayConfig.TICK_BUDGET_MS.get());
         main.drain();
         if (ClientActor.INSTANCE.present()) ClientActor.INSTANCE.tasks().tick();
+        ScreenApi.tick();
     }
 
     // ---- Host ---------------------------------------------------------------------------------------------

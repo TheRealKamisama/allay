@@ -61,6 +61,16 @@ public final class PathFinder {
         return new PathFinder(level).run(start, goal, target, maxNodes);
     }
 
+    /** Whether a player's feet can rest at {@code p} (used to fix up targets that point into the ground). */
+    public static boolean standableAt(Level level, BlockPos p) {
+        return new PathFinder(level).standable(p);
+    }
+
+    /** Whether the block at {@code p} would block a player's body. */
+    public static boolean solidAt(Level level, BlockPos p) {
+        return !new PathFinder(level).passable(p);
+    }
+
     private Result run(BlockPos start, Predicate<BlockPos> goal, BlockPos target, int maxNodes) {
         if (!standable(start) && standable(start.above())) start = start.above();
         PriorityQueue<Node> open = new PriorityQueue<>();

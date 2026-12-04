@@ -10,5 +10,10 @@ public final class ClientApi {
 
     public static void register(RpcRegistry<Ctx> r) {
         RegistryApi.tooltips = ClientTooltips::lines;
+        dev.allay.api.MenuInfo.titleProvider = p -> {
+            var screen = net.minecraft.client.Minecraft.getInstance().screen;
+            return screen == null ? null : screen.getTitle().getString();
+        };
+        ScreenApi.register(r);
     }
 }

@@ -30,18 +30,34 @@ public final class MoveTask implements TaskRunner.Task {
     private double bestDist = Double.MAX_VALUE;
 
     public MoveTask(Actor a, Predicate<BlockPos> goal, BlockPos target, boolean sprint) {
+        this(a, goal, target, sprint, 40_000);
+    }
+
+    public MoveTask(Actor a, Predicate<BlockPos> goal, BlockPos target, boolean sprint, int maxNodes) {
         this.a = a;
         this.goal = goal;
         this.target = target;
         this.sprint = sprint;
-        this.maxNodes = 40_000;
+        this.maxNodes = maxNodes;
         if (!a.canMove()) throw RpcException.unavailable("this actor cannot be moved from here");
     }
 
     /** Goal: feet within {@code range} blocks of {@code target}. */
     public static MoveTask near(Actor a, BlockPos target, double range, boolean sprint) {
+        return near(a, target, range, sprint, 40_000);
+    }
+
+    public static MoveTask near(Actor a, BlockPos target, double range, boolean sprint, int maxNodes) {
+        BlockPos t = feetTarget(a, target);
         double r2 = range * range;
-        return new MoveTask(a, p -> p.distSqr(target) <= r2 + 1e-6, target, sprint);
+        return new MoveTask(a, p -> p.distSqr(t) <= r2 + 1e-6, t, sprint, maxNodes);
+    }
+
+    /** Agents often give the block they want to stand ON: move such targets up to the free space above. */
+    static BlockPos feetTarget(Actor a, BlockPos target) {
+        BlockPos t = target;
+        for (int i = 0; i < 2 && PathFinder.solidAt(a.level(), t) && !PathFinder.standableAt(a.level(), t); i++) t = t.above();
+        return PathFinder.standableAt(a.level(), t) ? t : target;
     }
 
     /** Goal: a spot from which the block at {@code target} is within interaction reach (and not inside it). */
@@ -143,6 +159,7 @@ public final class MoveTask implements TaskRunner.Task {
         o.addProperty("arrived", atGoal());
         o.add("pos", Ser.vec(a.player().position()));
         o.addProperty("distance_to_target", Ser.round(Math.sqrt(a.player().blockPosition().distSqr(target))));
+        if (!atGoal()) o.addProperty("note", "stopped at the closest reachable point");
         o.addProperty("ticks", ticks);
         if (repaths > 0) o.addProperty("repaths", repaths);
         return o;
