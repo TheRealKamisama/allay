@@ -94,7 +94,7 @@ public final class Schema {
         return t;
     }
 
-    public static JsonObject enumOf(String dflt, String... values) {
+    public static JsonObject choice(String dflt, String... values) {
         JsonObject t = enumOf(values);
         t.addProperty("default", dflt);
         return t;

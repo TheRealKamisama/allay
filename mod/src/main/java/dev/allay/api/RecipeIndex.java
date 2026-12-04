@@ -1,0 +1,196 @@
+package dev.allay.api;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.mojang.serialization.JsonOps;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.regex.Pattern;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.item.crafting.ShapedRecipe;
+import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Item → recipes index over every loaded recipe, including modded types. Outputs come from
+ * {@link Recipe#getResultItem} and, for recipes that don't use it (multi-output machines), from the recipe's own
+ * codec JSON under keys like "result"/"output". That makes it work for mods we've never heard of.
+ */
+public final class RecipeIndex {
+    private static final Logger LOG = LoggerFactory.getLogger("allaymcp/recipes");
+    private static final Pattern OUTPUT_KEY = Pattern.compile("(?i).*(result|output|product).*");
+
+    public record Entry(RecipeHolder<?> holder, String type, Set<String> outputs, Set<String> inputs,
+            @Nullable JsonElement json) {}
+
+    private final Map<String, List<Entry>> byOutput = new HashMap<>();
+    private final Map<String, List<Entry>> byInput = new HashMap<>();
+    private final Map<ResourceLocation, Entry> byId = new HashMap<>();
+    private final Map<String, Integer> typeCounts = new HashMap<>();
+
+    private static @Nullable RecipeManager cachedFor;
+    private static int cachedSize;
+    private static @Nullable CompletableFuture<RecipeIndex> cached;
+
+    /** Returns the (possibly still building) index for this manager. Build runs off-thread. */
+    public static synchronized CompletableFuture<RecipeIndex> get(RecipeManager rm, HolderLookup.Provider regs) {
+        int size = rm.getRecipes().size();
+        if (cached != null && cachedFor == rm && cachedSize == size && !cached.isCompletedExceptionally()) return cached;
+        cachedFor = rm;
+        cachedSize = size;
+        List<RecipeHolder<?>> snapshot = new ArrayList<>(rm.getRecipes());
+        cached = CompletableFuture.supplyAsync(() -> build(snapshot, regs));
+        return cached;
+    }
+
+    public static synchronized void invalidate() {
+        cached = null;
+        cachedFor = null;
+    }
+
+    private static RecipeIndex build(List<RecipeHolder<?>> recipes, HolderLookup.Provider regs) {
+        long t0 = System.nanoTime();
+        RecipeIndex idx = new RecipeIndex();
+        var ops = regs.createSerializationContext(JsonOps.INSTANCE);
+        for (RecipeHolder<?> h : recipes) {
+            Recipe<?> r = h.value();
+            String type = String.valueOf(BuiltInRegistries.RECIPE_TYPE.getKey(r.getType()));
+            Set<String> outs = new LinkedHashSet<>();
+            Set<String> ins = new LinkedHashSet<>();
+            try {
+                ItemStack res = r.getResultItem(regs);
+                if (!res.isEmpty()) outs.add(Ser.id(res));
+            } catch (RuntimeException ignored) {
+                // some recipes need a real input to compute a result
+            }
+            try {
+                for (Ingredient ing : r.getIngredients()) {
+                    for (ItemStack s : ing.getItems()) ins.add(Ser.id(s));
+                }
+            } catch (RuntimeException ignored) {
+                // custom ingredients may fail outside a world
+            }
+            JsonElement json = null;
+            try {
+                json = Recipe.CODEC.encodeStart(ops, r).result().orElse(null);
+            } catch (RuntimeException ignored) {
+                // a few mods have non-encodable recipes
+            }
+            if (json != null) collectIds(json, false, outs, ins);
+            Entry e = new Entry(h, type, outs, ins, json);
+            idx.byId.put(h.id(), e);
+            idx.typeCounts.merge(type, 1, Integer::sum);
+            for (String o : outs) idx.byOutput.computeIfAbsent(o, k -> new ArrayList<>()).add(e);
+            for (String i : ins) idx.byInput.computeIfAbsent(i, k -> new ArrayList<>()).add(e);
+        }
+        LOG.info("Indexed {} recipes ({} types) in {} ms", recipes.size(), idx.typeCounts.size(), (System.nanoTime() - t0) / 1_000_000);
+        return idx;
+    }
+
+    /** Walks recipe JSON; item ids under output-like keys are outputs, others are inputs. */
+    private static void collectIds(JsonElement el, boolean underOutput, Set<String> outs, Set<String> ins) {
+        if (el.isJsonObject()) {
+            for (Map.Entry<String, JsonElement> e : el.getAsJsonObject().entrySet()) {
+                boolean out = underOutput || OUTPUT_KEY.matcher(e.getKey()).matches();
+                JsonElement v = e.getValue();
+                if (v.isJsonPrimitive() && v.getAsJsonPrimitive().isString()
+                        && (e.getKey().equals("id") || e.getKey().equals("item") || OUTPUT_KEY.matcher(e.getKey()).matches())) {
+                    String s = v.getAsString();
+                    ResourceLocation rl = ResourceLocation.tryParse(s);
+                    if (rl != null && BuiltInRegistries.ITEM.containsKey(rl) && !s.equals("minecraft:air")) {
+                        (out ? outs : ins).add(rl.toString());
+                    }
+                } else {
+                    collectIds(v, out, outs, ins);
+                }
+            }
+        } else if (el.isJsonArray()) {
+            for (JsonElement x : el.getAsJsonArray()) collectIds(x, underOutput, outs, ins);
+        }
+    }
+
+    public List<Entry> producing(String itemId) {
+        return byOutput.getOrDefault(itemId, List.of());
+    }
+
+    public List<Entry> using(String itemId) {
+        return byInput.getOrDefault(itemId, List.of());
+    }
+
+    public @Nullable Entry byId(ResourceLocation id) {
+        return byId.get(id);
+    }
+
+    public Map<String, Integer> typeCounts() {
+        return typeCounts;
+    }
+
+    public int size() {
+        return byId.size();
+    }
+
+    /** Agent-facing JSON for a recipe. */
+    public static JsonObject toJson(Entry e, HolderLookup.Provider regs, boolean detail) {
+        Recipe<?> r = e.holder().value();
+        JsonObject o = new JsonObject();
+        o.addProperty("id", e.holder().id().toString());
+        o.addProperty("type", e.type());
+        ItemStack res = ItemStack.EMPTY;
+        try {
+            res = r.getResultItem(regs);
+        } catch (RuntimeException ignored) {
+            // see build()
+        }
+        if (!res.isEmpty()) {
+            o.add("result", dev.allay.bridge.Json.obj("id", Ser.id(res), "count", res.getCount()));
+        } else if (!e.outputs().isEmpty()) {
+            o.add("result", dev.allay.bridge.Json.obj("id", e.outputs().iterator().next(), "count", 1));
+            if (e.outputs().size() > 1) o.add("outputs", dev.allay.bridge.Json.strings(e.outputs()));
+        }
+        JsonArray ings = new JsonArray();
+        try {
+            for (Ingredient ing : r.getIngredients()) {
+                if (ing.isEmpty()) continue;
+                ings.add(ingredient(ing));
+            }
+        } catch (RuntimeException ignored) {
+            // custom ingredient failure; data still has the details
+        }
+        o.add("ingredients", ings);
+        if (r instanceof ShapedRecipe sr) o.add("grid", dev.allay.bridge.Json.obj("w", sr.getWidth(), "h", sr.getHeight()));
+        if (detail && e.json() != null) o.add("data", e.json());
+        return o;
+    }
+
+    private static JsonObject ingredient(Ingredient ing) {
+        JsonObject o = new JsonObject();
+        if (!ing.isCustom()) {
+            for (Ingredient.Value v : ing.getValues()) {
+                if (v instanceof Ingredient.TagValue tv) {
+                    o.addProperty("tag", tv.tag().location().toString());
+                    break;
+                }
+            }
+        }
+        ItemStack[] items = ing.getItems();
+        JsonArray ids = new JsonArray();
+        for (int i = 0; i < Math.min(8, items.length); i++) ids.add(Ser.id(items[i]));
+        o.add("items", ids);
+        if (items.length > 8) o.addProperty("more", items.length - 8);
+        return o;
+    }
+}

@@ -1,0 +1,20 @@
+package dev.allay.api;
+
+import dev.allay.bridge.RpcRegistry;
+
+/** Registers the side-agnostic method groups. Client-only groups are added by AllayClient. */
+public final class Api {
+    private Api() {}
+
+    public static void registerCommon(RpcRegistry<Ctx> r) {
+        PlayerApi.register(r);
+        WorldApi.register(r);
+        RegistryApi.register(r);
+        RecipeApi.register(r);
+    }
+
+    /** Methods that need authoritative server data (registered on the server bridge and, for routing, the client). */
+    public static void registerServer(RpcRegistry<Ctx> r) {
+        // Filled in by the server-mode phase (inspection, bots, admin).
+    }
+}
