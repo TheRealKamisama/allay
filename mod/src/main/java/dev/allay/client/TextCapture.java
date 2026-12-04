@@ -83,6 +83,16 @@ public final class TextCapture {
         return lastScreen;
     }
 
+    /** Text drawn last frame inside a rectangle (GUI coordinates), joined in reading order. */
+    public static String textIn(int x, int y, int w, int h) {
+        return lastScreen.stream()
+                .filter(t -> t.x() >= x - 2 && t.x() < x + w && t.y() >= y - 2 && t.y() < y + h)
+                .sorted(java.util.Comparator.comparingInt(Text::y).thenComparingInt(Text::x))
+                .map(Text::text)
+                .collect(java.util.stream.Collectors.joining(" "))
+                .strip();
+    }
+
     public static List<Text> hud() {
         return lastHud;
     }

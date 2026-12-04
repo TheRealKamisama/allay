@@ -92,15 +92,21 @@ public final class ScreenApi {
         r.register(RpcMethod.<Ctx>builder("screen.type")
                 .scope(Scope.ACT)
                 .need(RpcMethod.Need.CLIENT)
-                .desc("Type text into the focused text field of the open screen (click the field first). Max 256 chars.")
-                .params(Schema.object().req("text", Schema.str(), "Text to type"))
+                .desc("Type text into the focused text field of the open screen (click the field first). Max 256 chars. "
+                        + "replace=true clears the field first. Returns the field's new value when it is a text field.")
+                .params(Schema.object()
+                        .req("text", Schema.str(), "Text to type")
+                        .opt("replace", Schema.bool(false), "Clear the focused field before typing"))
                 .handler(c -> {
                     Screen s = screen();
                     String t = c.p().str("text");
                     if (t.length() > 256) throw RpcException.invalidParams("max 256 characters");
+                    if (c.p().bool("replace", false) && focusedBox(s) instanceof net.minecraft.client.gui.components.EditBox box) box.setValue("");
                     int typed = 0;
                     for (int i = 0; i < t.length(); i++) if (s.charTyped(t.charAt(i), 0)) typed++;
-                    return Json.obj("typed", typed);
+                    JsonObject o = Json.obj("typed", typed);
+                    if (focusedBox(s) instanceof net.minecraft.client.gui.components.EditBox box) o.addProperty("value", box.getValue());
+                    return o;
                 }));
 
         r.register(RpcMethod.<Ctx>builder("screen.key")
@@ -111,14 +117,20 @@ public final class ScreenApi {
                 .params(Schema.object()
                         .req("key", Schema.str(), "Key name, e.g. 'enter' or 'e'")
                         .opt("shift", Schema.bool(false), "Shift held")
-                        .opt("ctrl", Schema.bool(false), "Control held"))
+                        .opt("ctrl", Schema.bool(false), "Control held")
+                        .opt("alt", Schema.bool(false), "Alt held"))
                 .handler(c -> {
                     Screen s = screen();
                     int code = keyCode(c.p().str("key"));
-                    int mods = (c.p().bool("shift", false) ? 1 : 0) | (c.p().bool("ctrl", false) ? 2 : 0);
-                    boolean used = s.keyPressed(code, 0, mods);
-                    s.keyReleased(code, 0, mods);
-                    return Json.obj("handled", used, "screen_open", Minecraft.getInstance().screen != null);
+                    boolean shift = c.p().bool("shift", false), ctrl = c.p().bool("ctrl", false), alt = c.p().bool("alt", false);
+                    int mods = (shift ? 1 : 0) | (ctrl ? 2 : 0) | (alt ? 4 : 0);
+                    boolean[] used = {false};
+                    // GUIs read modifiers from Screen.hasControlDown() etc., not from the event flags.
+                    ForcedModifiers.with(shift, ctrl, alt, () -> {
+                        used[0] = s.keyPressed(code, 0, mods);
+                        s.keyReleased(code, 0, mods);
+                    });
+                    return Json.obj("handled", used[0], "screen_open", Minecraft.getInstance().screen != null);
                 }));
 
         r.register(RpcMethod.<Ctx>builder("keys.list")
@@ -222,6 +234,15 @@ public final class ScreenApi {
             if (w.isFocused()) wo.addProperty("focused", true);
             if (w instanceof EditBox e) wo.addProperty("value", e.getValue());
             if (w instanceof Checkbox cb) wo.addProperty("checked", cb.selected());
+            if (w instanceof net.minecraft.client.gui.components.AbstractSelectionList<?> list) wo.add("rows", rows(list));
+            if (label.isBlank() && !(w instanceof net.minecraft.client.gui.components.AbstractSelectionList<?>)) {
+                // Image buttons (custom menus) often have no text: the class name and tooltip are the only hints.
+                wo.addProperty("class", w.getClass().getSimpleName());
+                var tip = w.getTooltip();
+                if (tip != null) wo.addProperty("tooltip", tip.toCharSequence(Minecraft.getInstance()).stream()
+                        .map(fc -> { StringBuilder sb = new StringBuilder(); fc.accept((i2, st, cp) -> { sb.appendCodePoint(cp); return true; }); return sb.toString(); })
+                        .collect(java.util.stream.Collectors.joining(" ")));
+            }
             ws.add(wo);
         }
         o.add("widgets", ws);
@@ -232,6 +253,29 @@ public final class ScreenApi {
             o.addProperty("note", UNTRUSTED_NOTE);
         }
         return o;
+    }
+
+    /** Visible rows of a selection list: index, text (narration or drawn text), selected flag and a click point. */
+    private static JsonArray rows(net.minecraft.client.gui.components.AbstractSelectionList<?> list) {
+        JsonArray out = new JsonArray();
+        var entries = list.children();
+        Object selected = list.getSelected();
+        for (int r = 0; r < entries.size() && out.size() < 40; r++) {
+            int top = list.getRowTop(r);
+            if (top + 4 < list.getY() || top > list.getBottom() - 4) continue;
+            Object e = entries.get(r);
+            JsonObject ro = new JsonObject();
+            ro.addProperty("row", r);
+            String text = e instanceof net.minecraft.client.gui.components.ObjectSelectionList.Entry<?> oe ? oe.getNarration().getString() : "";
+            if (text.isBlank() || text.equals("narrator.select")) text = TextCapture.textIn(list.getRowLeft(), top, list.getRowWidth(), Math.max(8, list.getRowBottom(r) - top));
+            if (!text.isBlank()) ro.addProperty("text", text);
+            if (e == selected) ro.addProperty("selected", true);
+            ro.addProperty("click_x", list.getRowLeft() + list.getRowWidth() / 2);
+            ro.addProperty("click_y", Math.max(list.getY() + 2, top + 4));
+            out.add(ro);
+        }
+        if (entries.size() > out.size()) out.add(Json.obj("note", entries.size() + " rows in total; screen_scroll over the list to see others"));
+        return out;
     }
 
     private static String kind(AbstractWidget w) {
@@ -267,6 +311,17 @@ public final class ScreenApi {
         o.addProperty("screen_changed", now != s);
         if (now != s) o.addProperty("screen", now == null ? "closed" : now.getTitle().getString());
         return o;
+    }
+
+    /** The focused text field, looking through nested containers (tabs, lists). */
+    static net.minecraft.client.gui.components.@org.jetbrains.annotations.Nullable EditBox focusedBox(net.minecraft.client.gui.components.events.ContainerEventHandler parent) {
+        var f = parent.getFocused();
+        for (int depth = 0; f != null && depth < 8; depth++) {
+            if (f instanceof net.minecraft.client.gui.components.EditBox box) return box;
+            if (!(f instanceof net.minecraft.client.gui.components.events.ContainerEventHandler ce)) return null;
+            f = ce.getFocused();
+        }
+        return null;
     }
 
     static int keyCode(String name) {

@@ -15,9 +15,6 @@ import net.minecraft.world.item.TooltipFlag;
  * while Shift is held ("Hold [Shift] for details"): those are collected by forcing {@code Screen.hasShiftDown()}.
  */
 public final class ClientTooltips {
-    /** Read by ScreenModifierMixin; only true on the render thread while collecting. */
-    public static boolean forceShift;
-
     private ClientTooltips() {}
 
     private static List<String> collect(ItemStack stack, TooltipFlag flag) {
@@ -30,14 +27,15 @@ public final class ClientTooltips {
     public static List<String> lines(ItemStack stack, boolean advanced) {
         TooltipFlag flag = advanced ? TooltipFlag.Default.ADVANCED : TooltipFlag.Default.NORMAL;
         List<String> normal = collect(stack, flag);
-        List<String> shifted;
-        forceShift = true;
+        List<String> shifted = new ArrayList<>(normal);
         try {
-            shifted = collect(stack, flag);
+            ForcedModifiers.with(true, false, false, () -> {
+                shifted.clear();
+                shifted.addAll(collect(stack, flag));
+            });
         } catch (RuntimeException e) {
-            shifted = normal;
-        } finally {
-            forceShift = false;
+            shifted.clear();
+            shifted.addAll(normal);
         }
         if (shifted.equals(normal)) return normal;
         // Shift usually replaces a "Hold [Shift]" hint with details: keep everything, without duplicates.
