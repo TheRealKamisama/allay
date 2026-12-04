@@ -146,6 +146,10 @@ export class BridgeConnection extends EventEmitter {
     this.emit("open");
   }
 
+  async refreshHello(): Promise<void> {
+    this.hello = (await this.call("rpc.hello", {}, 5)) as HelloInfo;
+  }
+
   async refreshMethods(): Promise<void> {
     const res = (await this.call("rpc.describe", {})) as { methods: MethodInfo[] };
     this.methods = res.methods;

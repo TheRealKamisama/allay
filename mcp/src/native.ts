@@ -17,6 +17,8 @@ export function nativeTools(config: AllayConfig, addConnection: (c: BridgeConnec
         inputSchema: { type: "object", properties: {} },
       },
       async run(_args, ctx) {
+        // Mode and player change while connected (menu -> world): refresh the handshake info first.
+        await Promise.allSettled([...ctx.connections.values()].filter((c) => c.state === "open").map((c) => c.refreshHello()));
         return [...ctx.connections.values()].map((c) => ({
           name: c.name,
           url: c.endpoint.url,

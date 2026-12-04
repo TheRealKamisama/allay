@@ -40,6 +40,16 @@ neoForge {
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
+        // Dev client inside a modpack instance, for play-testing against real mods:
+        //   ./gradlew runPackClient -PpackDir=/path/to/instance   (the folder that holds mods/ and config/)
+        if (project.hasProperty('packDir')) {
+            packClient {
+                client()
+                gameDirectory = file(project.property('packDir'))
+                jvmArguments.addAll('-Xmx' + (project.findProperty('packMemory') ?: '6G'), '-XX:+UseG1GC')
+            }
+        }
+
         configureEach {
             systemProperty 'forge.logging.markers', 'REGISTRIES'
             logLevel = org.slf4j.event.Level.INFO
