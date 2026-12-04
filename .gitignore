@@ -25,3 +25,7 @@ allay.config.json
 *-token.txt
 tokens.json
 .env
+
+# Runtime logs (tests, dev runs)
+logs/
+mod/logs/
