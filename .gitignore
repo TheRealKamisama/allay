@@ -1,6 +1,7 @@
 # Gradle / Java
-.gradle/
-build/
+/mod/.gradle/
+/mod/build/
+/mcp/build/
 !mod/gradle/wrapper/gradle-wrapper.jar
 mod/run/
 mod/runs/
@@ -17,8 +18,8 @@ mcp/dist/
 *.iml
 .vscode/
 .DS_Store
-out/
-bin/
+/mod/out/
+/mod/bin/
 
 # Local secrets & config — never commit tokens
 allay.config.json
