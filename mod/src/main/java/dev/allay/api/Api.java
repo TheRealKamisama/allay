@@ -15,6 +15,7 @@ public final class Api {
         MenuApi.register(r);
         dev.allay.knowledge.KnowledgeApi.register(r);
         dev.allay.adapters.AdaptersApi.register(r);
+        dev.allay.build.BuildApi.register(r);
     }
 
     /** Methods that need authoritative server data (registered on the server bridge and, for routing, the client). */

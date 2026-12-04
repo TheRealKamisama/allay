@@ -27,6 +27,7 @@ public final class AllayClient {
         container.registerConfig(ModConfig.Type.CLIENT, AllayConfig.CLIENT_SPEC);
         ClientBridge bridge = ClientBridge.create();
         dev.allay.net.TunnelPayload.clientHandler = Tunnel::receive;
+        bridge.registerEvents();
         modBus.addListener(FMLClientSetupEvent.class, e -> e.enqueueWork(bridge::start));
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, e -> bridge.tick());
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingIn.class, e -> {

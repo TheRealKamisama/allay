@@ -32,6 +32,12 @@ public class ServerPlayerActor implements Actor {
 
     public ServerPlayerActor(ServerPlayer player) {
         this.player = player;
+        tasks.setListener((type, data) -> {
+            data.addProperty("actor", name());
+            ServerBridge b = ServerBridge.get();
+            if (b != null) b.broadcast(type, data);
+            ServerTunnel.sendTo(this.player.getUUID(), type, data);
+        });
     }
 
     @Override

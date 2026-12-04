@@ -121,10 +121,9 @@ public final class ServerBridge extends GameHost {
         return instance;
     }
 
-    /** Pushes an event to every server-bridge session. */
+    /** Pushes an event to every WebSocket session of the server bridge (tunnel sessions get only their own events). */
     public void broadcast(String type, com.google.gson.JsonElement data) {
         if (transport != null) for (Session s : transport.sessions()) s.sendEvent(type, data);
-        ServerTunnel.broadcast(type, data);
     }
 
     @Override

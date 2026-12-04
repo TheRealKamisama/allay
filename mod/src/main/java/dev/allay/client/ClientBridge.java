@@ -131,6 +131,15 @@ public final class ClientBridge extends GameHost {
         main.drain();
         if (ClientActor.INSTANCE.present()) ClientActor.INSTANCE.tasks().tick();
         ScreenApi.tick();
+        if (events != null) events.tick();
+    }
+
+    private @Nullable ClientEvents events;
+
+    /** Hooks client events (called once from AllayClient). */
+    void registerEvents() {
+        events = new ClientEvents(this);
+        events.register();
     }
 
     // ---- Host ---------------------------------------------------------------------------------------------

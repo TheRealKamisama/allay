@@ -119,7 +119,9 @@ public final class ServerTunnel {
         SESSIONS.clear();
     }
 
-    static void broadcast(String type, JsonElement data) {
-        for (Session s : SESSIONS.values()) s.sendEvent(type, data);
+    /** Sends an event to one player's tunnel session, if it has one. */
+    static void sendTo(UUID player, String type, JsonElement data) {
+        Session s = SESSIONS.get(player);
+        if (s != null) s.sendEvent(type, data);
     }
 }

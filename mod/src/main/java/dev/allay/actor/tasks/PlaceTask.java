@@ -34,6 +34,14 @@ public final class PlaceTask implements TaskRunner.Task {
     private int step;
     private int clickedAt;
     private InteractionResult result = InteractionResult.PASS;
+    /** Desired final state: orientation properties are matched by predicting placement from each face and rotation. */
+    private @Nullable BlockState want;
+    private float[] rotation;
+
+    public PlaceTask withWanted(@Nullable BlockState want) {
+        this.want = want;
+        return this;
+    }
 
     public PlaceTask(Actor a, BlockPos pos, @Nullable Predicate<ItemStack> item, @Nullable Direction preferredFace, boolean approach) {
         this.a = a;
@@ -74,19 +82,20 @@ public final class PlaceTask implements TaskRunner.Task {
                 if (p.getMainHandItem().isEmpty()) throw RpcException.failed("empty_hand", "nothing in hand to place");
                 hit = support();
                 if (hit == null) throw RpcException.failed("no_support", "no adjacent block to place against at " + pos.toShortString());
+                if (want != null) orient(p);
                 boolean sneak = a.level().getBlockEntity(hit.getBlockPos()) != null || interactive(hit.getBlockPos());
-                a.lookAt(hit.getLocation());
+                aim();
                 if (sneak) a.move(0, 0, false, true, false);
-                step = sneak ? 1 : 2;
+                // Always wait one tick: the server must see the new rotation (and sneak state) before the click.
+                step = 1;
                 return null;
             }
             case 1 -> {
-                // one tick so the server sees the sneak state
                 step = 2;
                 return null;
             }
             case 2 -> {
-                a.lookAt(hit.getLocation());
+                aim();
                 result = a.useItemOn(InteractionHand.MAIN_HAND, hit);
                 a.stopMoving();
                 clickedAt = tick;
@@ -102,6 +111,83 @@ public final class PlaceTask implements TaskRunner.Task {
                 return null;
             }
         }
+    }
+
+    private void aim() {
+        if (rotation != null) a.setRotation(rotation[0], rotation[1]);
+        else a.lookAt(hit.getLocation());
+    }
+
+    /**
+     * Chooses the support face and player rotation whose predicted placement matches the wanted orientation
+     * (facing / axis / half properties). Prediction calls the block's own getStateForPlacement, so it works for
+     * modded blocks too.
+     */
+    private void orient(Player p) {
+        if (!(p.getMainHandItem().getItem() instanceof net.minecraft.world.item.BlockItem bi)) return;
+        java.util.List<BlockHitResult> faces = supports();
+        if (faces.isEmpty()) return;
+        float oy = p.getYRot(), ox = p.getXRot();
+        int bestScore = -1;
+        BlockHitResult bestHit = hit;
+        float[] bestRot = null;
+        try {
+            for (BlockHitResult h : faces) {
+                for (float yaw : new float[] {0, 90, 180, -90}) {
+                    for (float pitch : new float[] {0, 60, -60}) {
+                        p.setYRot(yaw);
+                        p.setXRot(pitch);
+                        BlockState predicted;
+                        try {
+                            var ctx = new net.minecraft.world.item.context.BlockPlaceContext(p, InteractionHand.MAIN_HAND, p.getMainHandItem(), h);
+                            predicted = bi.getBlock().getStateForPlacement(ctx);
+                        } catch (RuntimeException e) {
+                            continue;
+                        }
+                        int score = orientationScore(predicted);
+                        if (score > bestScore) {
+                            bestScore = score;
+                            bestHit = h;
+                            bestRot = new float[] {yaw, pitch};
+                        }
+                    }
+                }
+            }
+        } finally {
+            p.setYRot(oy);
+            p.setXRot(ox);
+        }
+        hit = bestHit;
+        rotation = bestRot;
+    }
+
+    /** How many orientation-like properties of the prediction match the wanted state. */
+    private int orientationScore(@Nullable BlockState predicted) {
+        if (predicted == null || want == null || predicted.getBlock() != want.getBlock()) return 0;
+        int score = 1;
+        for (var prop : want.getProperties()) {
+            String n = prop.getName();
+            boolean orientation = prop.getValueClass() == Direction.class || prop.getValueClass() == Direction.Axis.class
+                    || n.equals("half") || n.equals("type") || n.equals("face") || n.equals("hinge") || n.equals("rotation");
+            if (orientation && predicted.hasProperty(prop) && predicted.getValue(prop).equals(want.getValue(prop))) score += 2;
+        }
+        return score;
+    }
+
+    private java.util.List<BlockHitResult> supports() {
+        java.util.List<BlockHitResult> out = new java.util.ArrayList<>();
+        for (Direction d : Direction.values()) {
+            BlockPos n = pos.relative(d);
+            BlockState ns = a.level().getBlockState(n);
+            if (ns.isAir() || ns.canBeReplaced() || ns.getCollisionShape(a.level(), n).isEmpty()) continue;
+            Direction face = d.getOpposite();
+            // Click the upper or lower part of side faces too: slabs and stairs pick their half from it.
+            for (double dy : face.getAxis() == Direction.Axis.Y ? new double[] {0} : new double[] {0.25, -0.25}) {
+                Vec3 loc = Vec3.atCenterOf(n).add(Vec3.atLowerCornerOf(face.getNormal()).scale(0.5)).add(0, dy, 0);
+                out.add(new BlockHitResult(loc, face, n, false));
+            }
+        }
+        return out;
     }
 
     private boolean interactive(BlockPos p) {
@@ -130,6 +216,10 @@ public final class PlaceTask implements TaskRunner.Task {
     private JsonObject done(BlockState now) {
         JsonObject o = new JsonObject();
         o.addProperty("placed", true);
+        if (want != null && !now.equals(want)) {
+            o.addProperty("orientation_matches", false);
+            o.add("wanted", Ser.block(want, true));
+        }
         o.add("block", Ser.block(now, true));
         o.add("pos", Ser.pos(pos));
         return o;

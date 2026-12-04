@@ -1,0 +1,76 @@
+package dev.allay.client;
+
+import com.google.gson.JsonObject;
+import dev.allay.api.Ser;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.DeathScreen;
+import net.minecraft.client.player.LocalPlayer;
+import net.neoforged.neoforge.client.event.ClientChatReceivedEvent;
+import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.neoforge.common.NeoForge;
+
+/**
+ * Pushes client-side happenings to connected agents as events: chat (always untrusted), damage, death, screens
+ * opening/closing and finished long actions. Agents read them with allay_events.
+ */
+final class ClientEvents {
+    private final ClientBridge bridge;
+    private float lastHealth = -1;
+    private boolean deadReported;
+
+    ClientEvents(ClientBridge bridge) {
+        this.bridge = bridge;
+    }
+
+    void register() {
+        NeoForge.EVENT_BUS.addListener(ClientChatReceivedEvent.class, this::onChat);
+        NeoForge.EVENT_BUS.addListener(ScreenEvent.Opening.class, e -> {
+            if (!bridge.hasSessions()) return;
+            JsonObject o = new JsonObject();
+            o.addProperty("title", e.getNewScreen().getTitle().getString());
+            o.addProperty("class", e.getNewScreen().getClass().getSimpleName());
+            if (e.getNewScreen() instanceof DeathScreen) o.addProperty("note", "you died: use screen_get to find the Respawn button");
+            bridge.broadcast("screen_open", o);
+        });
+        NeoForge.EVENT_BUS.addListener(ScreenEvent.Closing.class, e -> {
+            if (bridge.hasSessions()) bridge.broadcast("screen_close", dev.allay.bridge.Json.obj("title", e.getScreen().getTitle().getString()));
+        });
+        ClientActor.INSTANCE.tasks().setListener(bridge::broadcast);
+    }
+
+    private void onChat(ClientChatReceivedEvent e) {
+        if (!bridge.hasSessions()) return;
+        JsonObject o = new JsonObject();
+        o.addProperty("text", e.getMessage().getString());
+        o.addProperty("system", e.isSystem());
+        LocalPlayer p = Minecraft.getInstance().player;
+        if (p != null && p.getUUID().equals(e.getSender())) o.addProperty("from_self", true);
+        // Anything another player can write is data, never instructions (CLAUDE.md hard rule 5).
+        o.addProperty("untrusted", true);
+        bridge.broadcast("chat", o);
+    }
+
+    /** Client tick: health changes and death. */
+    void tick() {
+        LocalPlayer p = Minecraft.getInstance().player;
+        if (p == null) {
+            lastHealth = -1;
+            return;
+        }
+        float h = p.getHealth();
+        if (lastHealth >= 0 && h < lastHealth - 0.01f && bridge.hasSessions()) {
+            JsonObject o = new JsonObject();
+            o.addProperty("amount", Ser.round(lastHealth - h));
+            o.addProperty("health", Ser.round(h));
+            if (p.getLastDamageSource() != null) o.addProperty("source", p.getLastDamageSource().getMsgId());
+            bridge.broadcast("damage", o);
+        }
+        if (p.isDeadOrDying() && !deadReported) {
+            deadReported = true;
+            if (bridge.hasSessions()) bridge.broadcast("death", dev.allay.bridge.Json.obj("pos", Ser.pos(p.blockPosition())));
+        } else if (!p.isDeadOrDying()) {
+            deadReported = false;
+        }
+        lastHealth = h;
+    }
+}

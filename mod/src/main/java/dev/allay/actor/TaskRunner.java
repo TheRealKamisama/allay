@@ -9,6 +9,8 @@ import org.jetbrains.annotations.Nullable;
  * one (an agent changing its mind should not leave a bot walking somewhere).
  */
 public final class TaskRunner {
+    /** Receives (event type, data) when a task ends, so agents polling events learn about it. */
+    private volatile java.util.function.@Nullable BiConsumer<String, com.google.gson.JsonObject> listener;
     private @Nullable Task current;
     private @Nullable CompletableFuture<Object> future;
     private int ticks;
@@ -32,6 +34,28 @@ public final class TaskRunner {
 
     private volatile boolean stopRequested;
 
+    public void setListener(java.util.function.@Nullable BiConsumer<String, com.google.gson.JsonObject> l) {
+        this.listener = l;
+    }
+
+    private void emit(Task t, @Nullable RpcException error) {
+        var l = listener;
+        if (l == null) return;
+        com.google.gson.JsonObject o = new com.google.gson.JsonObject();
+        o.addProperty("task", t.name());
+        o.addProperty("ok", error == null);
+        if (error != null) {
+            o.addProperty("error", error.getMessage());
+            o.addProperty("code", error.code());
+        }
+        o.addProperty("ticks", ticks);
+        try {
+            l.accept("task_done", o);
+        } catch (RuntimeException ignored) {
+            // never let event delivery break the game tick
+        }
+    }
+
     public @Nullable Task current() {
         return current;
     }
@@ -48,8 +72,10 @@ public final class TaskRunner {
             return;
         }
         if (++ticks > timeoutTicks) {
-            finish(new RpcException(RpcException.TIMEOUT, t.name() + " timed out after " + ticks / 20 + "s; progress: " + t.progress()));
+            RpcException e = new RpcException(RpcException.TIMEOUT, t.name() + " timed out after " + ticks / 20 + "s; progress: " + t.progress());
+            finish(e);
             t.onStop();
+            emit(t, e);
             return;
         }
         try {
@@ -58,13 +84,17 @@ public final class TaskRunner {
                 finish(null);
                 t.onStop();
                 f.complete(result);
+                emit(t, null);
             }
         } catch (RpcException e) {
             finish(e);
             t.onStop();
+            emit(t, e);
         } catch (Throwable e) {
-            finish(new RpcException(RpcException.INTERNAL, t.name() + " crashed: " + e));
+            RpcException err = new RpcException(RpcException.INTERNAL, t.name() + " crashed: " + e);
+            finish(err);
             t.onStop();
+            emit(t, err);
         }
     }
 

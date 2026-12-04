@@ -153,4 +153,43 @@ public final class ActionGameTests {
                         r -> check(r.has("error"), "unknown actor rejected"))
                 .await(helper);
     }
+
+    @GameTest(template = "floor_16", timeoutTicks = 2400)
+    public static void botBuildsAndVerifiesBlueprint(GameTestHelper helper) {
+        String name = "AllayBuilder";
+        BlockPos start = helper.absolutePos(new BlockPos(2, 2, 2));
+        BlockPos origin = helper.absolutePos(new BlockPos(5, 2, 5));
+        JsonObject legend = Json.obj("#", "minecraft:cobblestone", "F", "minecraft:furnace[facing=south]",
+                "S", "minecraft:oak_stairs[facing=east,half=bottom]", "L", "minecraft:oak_log[axis=x]");
+        JsonObject layers = new JsonObject();
+        layers.add("0", Json.strings(List.of("###", "#.#", "###")));
+        layers.add("1", Json.strings(List.of(".F.", "...", "SL.")));
+        JsonObject blueprint = Json.obj("legend", legend, "layers", layers);
+
+        new Script()
+                .call("bot.spawn", Json.obj("name", name, "pos", vec(start), "game_mode", "survival"), r -> check(result(r).has("name"), "spawned"))
+                .run("give materials", () -> {
+                    ServerPlayer p = bot(helper, name);
+                    p.getInventory().clearContent();
+                    p.getInventory().add(new ItemStack(Items.COBBLESTONE, 8));
+                    p.getInventory().add(new ItemStack(Items.FURNACE));
+                    p.getInventory().add(new ItemStack(Items.OAK_STAIRS));
+                    p.getInventory().add(new ItemStack(Items.OAK_LOG));
+                })
+                .call("build.verify", Json.obj("origin", pos(origin), "blueprint", blueprint, "actor", name), r -> {
+                    JsonObject o = result(r);
+                    check(!o.get("complete").getAsBoolean(), "not built yet");
+                    check(o.getAsJsonObject("materials").getAsJsonObject("minecraft:cobblestone").get("needed").getAsInt() == 8, "materials");
+                })
+                .call("build.blueprint", Json.obj("origin", pos(origin), "blueprint", blueprint, "actor", name), r -> {
+                    JsonObject o = result(r);
+                    check(o.get("placed").getAsInt() == 11, "placed all 11");
+                    check(!o.has("wrong_orientation") && !o.has("missing_items") && !o.has("failures"), "clean build");
+                })
+                .call("build.verify", Json.obj("origin", pos(origin), "blueprint", blueprint, "actor", name), r -> {
+                    check(result(r).get("complete").getAsBoolean(), "verified complete");
+                })
+                .call("bot.despawn", Json.obj("name", name), r -> check(result(r).has("despawned"), "despawned"))
+                .await(helper);
+    }
 }

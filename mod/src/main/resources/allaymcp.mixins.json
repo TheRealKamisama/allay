@@ -9,7 +9,8 @@
   "client": [
     "client.GuiGraphicsMixin",
     "client.GuiMixin",
-    "client.ScreenMixin"
+    "client.ScreenMixin",
+    "client.ScreenModifierMixin"
   ],
   "injectors": {
     "defaultRequire": 1
