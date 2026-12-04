@@ -26,6 +26,7 @@ public final class AllayClient {
     public AllayClient(IEventBus modBus, ModContainer container) {
         container.registerConfig(ModConfig.Type.CLIENT, AllayConfig.CLIENT_SPEC);
         ClientBridge bridge = ClientBridge.create();
+        dev.allay.net.TunnelPayload.clientHandler = Tunnel::receive;
         modBus.addListener(FMLClientSetupEvent.class, e -> e.enqueueWork(bridge::start));
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, e -> bridge.tick());
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingIn.class, e -> {
@@ -35,6 +36,7 @@ public final class AllayClient {
         });
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, e -> {
             ClientActor.INSTANCE.tasks().cancel("left the world");
+            Tunnel.reset();
             RecipeIndex.invalidate();
             bridge.broadcast("world_leave", Json.obj());
             bridge.broadcast("methods_changed", Json.obj());

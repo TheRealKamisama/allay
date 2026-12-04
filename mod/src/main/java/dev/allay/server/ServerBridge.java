@@ -36,18 +36,21 @@ public final class ServerBridge extends GameHost {
 
     private final ServerRuntime runtime;
     private final RpcRegistry<Ctx> registry = new RpcRegistry<>();
-    private final BridgeServer transport;
+    private final Dispatcher<Ctx> dispatcher;
     private final AuditLog audit;
+    private @Nullable BridgeServer transport;
+    private int port = -1;
 
-    private int port;
-
-    private ServerBridge(ServerRuntime runtime, TokenStore tokens, AuditLog audit, int port) {
+    private ServerBridge(ServerRuntime runtime, AuditLog audit) {
         this.runtime = runtime;
         this.audit = audit;
         Api.registerCommon(registry);
         Api.registerServer(registry);
-        Dispatcher<Ctx> dispatcher = new Dispatcher<>(registry, this, audit);
-        this.transport = new BridgeServer(new BridgeServer.Settings(
+        this.dispatcher = new Dispatcher<>(registry, this, audit);
+    }
+
+    private BridgeServer transport(TokenStore tokens, int port) {
+        return new BridgeServer(new BridgeServer.Settings(
                 "server",
                 AllayConfig.SERVER_BIND.get(),
                 port,
@@ -58,34 +61,37 @@ public final class ServerBridge extends GameHost {
                 AllayConfig.ALLOW_BROWSER_ORIGINS.get()), tokens, dispatcher, s -> {}, s -> {});
     }
 
+    /**
+     * Creates the server-side host (registry + dispatcher, used by the tunnel and singleplayer routing) and, on
+     * dedicated servers or when configured, the WebSocket transport.
+     */
     static void start(MinecraftServer server, ServerRuntime runtime) {
-        if (!AllayConfig.SERVER_ENABLED.get()) return;
-        if (!server.isDedicatedServer() && !AllayConfig.SERVER_ON_INTEGRATED.get()) return;
         try {
+            AuditLog audit = new AuditLog(FMLPaths.GAMEDIR.get().resolve("logs/allaymcp-audit.log"));
+            ServerBridge b = new ServerBridge(runtime, audit);
+            instance = b;
+            if (!AllayConfig.SERVER_ENABLED.get()) return;
+            if (!server.isDedicatedServer() && !AllayConfig.SERVER_ON_INTEGRATED.get()) return;
             Path dir = FMLPaths.CONFIGDIR.get().resolve("allaymcp");
             TokenStore tokens = TokenStore.loadOrCreateJson(dir.resolve("tokens.json"));
-            AuditLog audit = new AuditLog(FMLPaths.GAMEDIR.get().resolve("logs/allaymcp-audit.log"));
-            ServerBridge b = new ServerBridge(runtime, tokens, audit, AllayConfig.SERVER_PORT.get());
+            b.transport = b.transport(tokens, AllayConfig.SERVER_PORT.get());
             b.port = b.transport.start();
-            instance = b;
             LOG.info("Allay server bridge ready; tokens in {}", dir.resolve("tokens.json"));
         } catch (Exception e) {
             LOG.error("Failed to start the Allay server bridge", e);
         }
     }
 
-    /** In-world tests: start a bridge on an ephemeral port with a known token. */
-    public static ServerBridge startForTests(String token) throws Exception {
-        if (instance != null) return instance;
-        ServerRuntime rt = ServerRuntime.get();
-        if (rt == null) throw new IllegalStateException("server runtime not started");
+    /** In-world tests: open a WebSocket transport on an ephemeral port with known tokens. */
+    public static synchronized ServerBridge startForTests(String token) throws Exception {
+        ServerBridge b = instance;
+        if (b == null) throw new IllegalStateException("server bridge host not started");
+        if (b.transport != null) return b;
         TokenStore tokens = new TokenStore();
         tokens.add("test-admin", token, java.util.EnumSet.of(Scope.ADMIN));
         tokens.add("test-reader", token + "-reader", java.util.EnumSet.of(Scope.READ));
-        AuditLog audit = new AuditLog(FMLPaths.GAMEDIR.get().resolve("logs/allaymcp-audit-test.log"));
-        ServerBridge b = new ServerBridge(rt, tokens, audit, 0);
+        b.transport = b.transport(tokens, 0);
         b.port = b.transport.start();
-        instance = b;
         return b;
     }
 
@@ -93,11 +99,16 @@ public final class ServerBridge extends GameHost {
         return port;
     }
 
+    public Dispatcher<Ctx> dispatcher() {
+        return dispatcher;
+    }
+
     static void stop() {
         ServerBridge b = instance;
         instance = null;
         if (b != null) {
-            b.transport.stop();
+            if (b.transport != null) b.transport.stop();
+            ServerTunnel.closeAll();
             try {
                 b.audit.close();
             } catch (Exception ignored) {
@@ -112,7 +123,8 @@ public final class ServerBridge extends GameHost {
 
     /** Pushes an event to every server-bridge session. */
     public void broadcast(String type, com.google.gson.JsonElement data) {
-        for (Session s : transport.sessions()) s.sendEvent(type, data);
+        if (transport != null) for (Session s : transport.sessions()) s.sendEvent(type, data);
+        ServerTunnel.broadcast(type, data);
     }
 
     @Override
@@ -171,6 +183,14 @@ public final class ServerBridge extends GameHost {
     private @Nullable ServerPlayerActor resolveActor(RpcMethod<Ctx> m, Session s, Params p) {
         String name = p.optStr("actor");
         if (name == null) name = s.attr("actor");
+        java.util.UUID tunnelPlayer = s.attr(ServerTunnel.PLAYER_ATTR);
+        if (tunnelPlayer != null) {
+            // Tunnelled calls act as the connected player unless they name one of the bots.
+            ServerPlayer self = runtime.server().getPlayerList().getPlayer(tunnelPlayer);
+            if (name == null || (self != null && name.equalsIgnoreCase(self.getGameProfile().getName()))) {
+                return self == null ? null : runtime.actorFor(self);
+            }
+        }
         List<ServerPlayerActor> bots = runtime.actors().values().stream().filter(ServerPlayerActor::isBot).toList();
         if (name == null) return bots.size() == 1 ? bots.get(0) : null;
         for (ServerPlayerActor b : bots) if (b.name().equalsIgnoreCase(name)) return b;

@@ -63,12 +63,14 @@ dev.allay
 ├─ actor/                      Actor interface (client LocalPlayer via packets, server ServerPlayer via
 │                              game mode), PathFinder (A*), Inv helpers, tasks/ (move, mine, mine_many,
 │                              place, use_block, use_item, attack, collect, craft)
-├─ api/                        method groups registered into RpcRegistry (world, player, recipes, ...)
+├─ api/                        method groups registered into RpcRegistry: common (player, world, registry,
+│                              recipes, action, menu) and server-only (bot, inspect = capabilities/NBT, admin)
 ├─ client/                     client-only: ClientBridge, ClientActor (+AgentInput), TextCapture and
 │                              ScreenApi (screen.*/hud.*/keys.*: the "virtual screen")
-├─ server/                     ServerBridge, ServerRuntime, ServerPlayerActor, bot/ (AllayBot, BotConnection,
-│                              BotPacketListener, BotManager), tunnel
-├─ net/                        optional custom payloads (client <-> server tunnel)
+├─ server/                     ServerBridge (dispatcher always on; WebSocket only on dedicated/configured),
+│                              ServerTunnel (per-player tunnel sessions), ServerRuntime, ServerPlayerActor,
+│                              bot/ (AllayBot, BotConnection, BotPacketListener, BotManager)
+├─ net/                        TunnelPayload: the optional allaymcp:rpc payload (client <-> server tunnel)
 ├─ knowledge/                  guide books (Patchouli, GuideME, ...), quests, JEI-free knowledge index
 ├─ adapters/                   MachineAdapter registry: generic capabilities, CC:Tweaked, data-driven
 └─ mixin/                      PlayerListMixin (bot listener + respawn); client/: GuiGraphics/Screen/Gui

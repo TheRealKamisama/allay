@@ -40,7 +40,24 @@ client, but anything that speaks WebSocket + JSON-RPC can use it.
 | `admin` | Commands, teleport, creative-style edits; on servers only for operators |
 
 The effective scopes of a session are the token's scopes; for tunnelled calls they are intersected with
-what the server grants that player (`tunnel_scopes` / `tunnel_op_scopes` in the server config).
+what the server grants that player (`tunnel.player_scopes` / `tunnel.op_scopes` in the server config).
+
+## Client→server tunnel
+
+When both the client and the server run Allay, the client forwards methods that need the server (`need: server`:
+`bot.*`, `world.inspect`, `world.containers`, `entity.inspect`, `admin.command`) over an **optional** custom
+payload `allaymcp:rpc` on the game connection. Each payload carries one JSON-RPC message as a string: requests
+from the client, and responses and `event` notifications from the server.
+
+* There is no token: the game connection already identifies the player. The server opens one session per player
+  with principal `tunnel:<name>` and the scopes its config grants (players vs operators). If the player's operator
+  status changes, the session is rebuilt with the new grant.
+* Tunnelled calls act as the player by default. They may name a bot with `actor`; acting as another real player
+  still needs `admin`. `admin.command` always runs with the player's own permission level.
+* Cancelling a forwarded call sends `rpc.cancel` through the tunnel. Server events reach local sessions as
+  `server.<type>`.
+* Messages are capped at 2,000,000 characters (NeoForge splits large payloads). A larger response becomes an
+  error that asks for less data.
 
 ## Messages
 

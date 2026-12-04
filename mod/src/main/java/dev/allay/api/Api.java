@@ -18,5 +18,7 @@ public final class Api {
     /** Methods that need authoritative server data (registered on the server bridge and, for routing, the client). */
     public static void registerServer(RpcRegistry<Ctx> r) {
         BotApi.register(r);
+        InspectApi.register(r);
+        AdminApi.register(r);
     }
 }

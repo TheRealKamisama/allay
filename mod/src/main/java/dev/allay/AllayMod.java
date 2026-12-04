@@ -20,6 +20,7 @@ public final class AllayMod {
     public AllayMod(IEventBus modBus, ModContainer container) {
         container.registerConfig(ModConfig.Type.COMMON, AllayConfig.COMMON_SPEC);
         NeoForge.EVENT_BUS.register(new ServerEvents());
+        modBus.addListener(dev.allay.net.TunnelPayload::register);
     }
 
     public static String version() {
