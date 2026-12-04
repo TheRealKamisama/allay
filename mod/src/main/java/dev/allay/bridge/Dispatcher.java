@@ -134,6 +134,7 @@ public final class Dispatcher<C> {
         if (!session.allows(m.scope())) {
             throw new RpcException(RpcException.FORBIDDEN, m.name() + " needs scope '" + m.scope().id() + "'");
         }
+        validate(host.describeParams(m), m, params);
         String why = host.unavailable(m, session);
         if (why != null) throw RpcException.unavailable(m.name() + " is unavailable: " + why);
         if (!session.tryAcquire(m.scope())) {
@@ -142,6 +143,37 @@ public final class Dispatcher<C> {
         CompletableFuture<Object> outer = new CompletableFuture<>();
         link(host.invoke(m, session, params), outer);
         return outer;
+    }
+
+    /**
+     * Rejects missing required and unknown parameters with a message that lists the valid ones. Agents guess
+     * parameter names; silently ignoring a misspelt filter turns "find X" into "find everything".
+     */
+    static void validate(JsonObject schema, RpcMethod<?> m, Params params) {
+        JsonObject props = schema.has("properties") ? schema.getAsJsonObject("properties") : new JsonObject();
+        if (schema.has("additionalProperties") && !schema.get("additionalProperties").isJsonPrimitive()) return;
+        if (schema.has("additionalProperties") && schema.get("additionalProperties").getAsBoolean()) return;
+        java.util.List<String> unknown = new java.util.ArrayList<>();
+        for (String k : params.raw().keySet()) {
+            if (props.has(k) || k.equals("actor") || (k.equals("timeout_s") && m.isLong())) continue;
+            unknown.add(k);
+        }
+        java.util.List<String> missing = new java.util.ArrayList<>();
+        if (schema.has("required")) {
+            for (JsonElement r : schema.getAsJsonArray("required")) {
+                JsonElement v = params.raw().get(r.getAsString());
+                if (v == null || v.isJsonNull()) missing.add(r.getAsString());
+            }
+        }
+        if (unknown.isEmpty() && missing.isEmpty()) return;
+        StringBuilder msg = new StringBuilder(m.name()).append(':');
+        if (!missing.isEmpty()) msg.append(" missing required ").append(String.join(", ", missing)).append(';');
+        if (!unknown.isEmpty()) msg.append(" unknown parameter").append(unknown.size() > 1 ? "s " : " ").append(String.join(", ", unknown)).append(';');
+        msg.append(" valid parameters: ").append(props.keySet().isEmpty() ? "(none)" : String.join(", ", props.keySet()));
+        JsonObject data = new JsonObject();
+        if (!missing.isEmpty()) data.add("missing", Json.strings(missing));
+        if (!unknown.isEmpty()) data.add("unknown", Json.strings(unknown));
+        throw new RpcException(RpcException.INVALID_PARAMS, msg.toString(), data);
     }
 
     /**

@@ -26,7 +26,9 @@ class BridgeServerTest {
         TokenStore tokens = new TokenStore();
         tokens.add("tester", token, EnumSet.of(Scope.READ));
         RpcRegistry<Params> reg = new RpcRegistry<>();
-        reg.register(RpcMethod.<Params>builder("echo.say").handler(p -> p.str("text")));
+        reg.register(RpcMethod.<Params>builder("echo.say")
+                .params(Schema.object().req("text", Schema.str(), "What to echo"))
+                .handler(p -> p.str("text")));
         server = new BridgeServer(
                 new BridgeServer.Settings("test", "127.0.0.1", 0, "/allay", 64 * 1024, 100, 100, false),
                 tokens, new Dispatcher<>(reg, new TestHost(), null), s -> {}, s -> {});
@@ -67,6 +69,10 @@ class BridgeServerTest {
         String reply = inbox.poll(5, TimeUnit.SECONDS);
         assertNotNull(reply);
         assertEquals("hi", JsonParser.parseString(reply).getAsJsonObject().get("result").getAsString());
+        // A misspelt parameter is an error that names the valid ones, never silently ignored.
+        ws.sendText("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"echo.say\",\"params\":{\"txt\":\"hi\"}}", true);
+        String bad = inbox.poll(5, TimeUnit.SECONDS);
+        assertTrue(bad.contains("-32602") && bad.contains("unknown parameter txt") && bad.contains("valid parameters: text"), bad);
         ws.sendText("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"rpc.hello\"}", true);
         assertTrue(inbox.poll(5, TimeUnit.SECONDS).contains("\"protocol\":1"));
         assertEquals(1, server.sessions().size());
