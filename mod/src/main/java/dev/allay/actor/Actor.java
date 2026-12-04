@@ -1,12 +1,24 @@
 package dev.allay.actor;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 
 /**
- * Something the agent controls: the local player (client), a tunnelled real player, or a server-side bot.
- * Implementations translate intents into the right mechanism for their side (packets on the client, direct
- * game-mode calls on the server) so method handlers stay side-agnostic.
+ * Something the agent controls: the local player (client), a real player through the tunnel/singleplayer, or a
+ * server-side bot. Implementations translate intents into the right mechanism for their side (packets on the
+ * client, direct game-mode calls on the server), so tasks and method handlers stay side-agnostic.
+ *
+ * <p>All methods must be called on the actor's game thread.
  */
 public interface Actor {
     String name();
@@ -21,4 +33,75 @@ public interface Actor {
 
     /** Long-running tasks (movement, mining, building) for this actor. */
     TaskRunner tasks();
+
+    // ---- movement --------------------------------------------------------------------------------------------
+
+    /** Whether {@link #move} works (false for real players controlled from the server side). */
+    boolean canMove();
+
+    /** Movement intent, re-applied every tick until changed. forward/strafe in [-1, 1]. */
+    void move(float forward, float strafe, boolean jump, boolean sneak, boolean sprint);
+
+    default void stopMoving() {
+        move(0, 0, false, false, false);
+    }
+
+    void setRotation(float yaw, float pitch);
+
+    default void lookAt(Vec3 target) {
+        Player p = player();
+        Vec3 d = target.subtract(p.getEyePosition());
+        double horiz = Math.sqrt(d.x * d.x + d.z * d.z);
+        float yaw = (float) (Mth.atan2(d.z, d.x) * (180F / Math.PI)) - 90F;
+        float pitch = (float) -(Mth.atan2(d.y, horiz) * (180F / Math.PI));
+        setRotation(Mth.wrapDegrees(yaw), Mth.clamp(pitch, -90F, 90F));
+    }
+
+    // ---- blocks and items -----------------------------------------------------------------------------------
+
+    /** Starts breaking; returns false if the game refused (protected area, adventure mode ...). */
+    boolean startBreaking(BlockPos pos, Direction face);
+
+    /** Advances breaking by one tick. Returns true once the block is gone. */
+    boolean continueBreaking(BlockPos pos, Direction face);
+
+    void stopBreaking();
+
+    InteractionResult useItemOn(InteractionHand hand, BlockHitResult hit);
+
+    InteractionResult useItem(InteractionHand hand);
+
+    /** Hold/release "use" (eating, drawing a bow, charging items). */
+    void holdUse(boolean down);
+
+    void attack(Entity target);
+
+    InteractionResult interact(Entity target, InteractionHand hand);
+
+    void swing(InteractionHand hand);
+
+    void selectHotbar(int slot);
+
+    boolean dropSelected(boolean fullStack);
+
+    // ---- menus ----------------------------------------------------------------------------------------------
+
+    /** A click in the currently open menu (the player inventory when nothing else is open). */
+    void clickSlot(int slot, int button, ClickType type);
+
+    void menuButton(int buttonId);
+
+    void closeMenu();
+
+    /** Ask the game to fill the open crafting grid from the recipe book (server validates ingredients). */
+    void placeRecipe(RecipeHolder<?> recipe, boolean all);
+
+    /** Whether the recipe is unlocked in this player's recipe book (required by {@link #placeRecipe}). */
+    boolean knowsRecipe(RecipeHolder<?> recipe);
+
+    // ---- chat -----------------------------------------------------------------------------------------------
+
+    void chat(String text);
+
+    void command(String command);
 }

@@ -135,9 +135,7 @@ public final class BridgeGameTests {
                 .expect("registry.tag", Json.obj("tag", "#minecraft:logs"), r -> check(result(r).get("total").getAsInt() > 5, "logs tag"))
                 .expect("item.info", Json.obj("item", "minecraft:coal"), r -> check(result(r).get("fuel_ticks").getAsInt() == 1600, "coal burns 1600"))
                 .expect("registry.mods", Json.obj("query", "allay"), r -> check(result(r).get("total").getAsInt() == 1, "allay listed"))
-                .expect("player.state", new JsonObject(), r -> {
-                    check(r.has("error") && r.getAsJsonObject("error").get("code").getAsInt() == -32003, "no actor yet → unavailable");
-                })
+                .expect("player.state", Json.obj("actor", "NoSuchBot"), r -> check(r.has("error"), "unknown actor → error"))
                 .expect("nope.method", new JsonObject(), r -> check(r.getAsJsonObject("error").get("code").getAsInt() == -32601, "unknown method"))
                 .await(helper);
     }

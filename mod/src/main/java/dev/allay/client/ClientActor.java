@@ -3,18 +3,44 @@ package dev.allay.client;
 import dev.allay.actor.Actor;
 import dev.allay.actor.TaskRunner;
 import dev.allay.bridge.RpcException;
+import dev.allay.config.AllayConfig;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.MultiPlayerGameMode;
+import net.minecraft.client.player.KeyboardInput;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.phys.BlockHitResult;
 
 /**
- * The local player. The LocalPlayer object is replaced on respawn and dimension change, so it is looked up on
- * every use; the task runner survives those swaps.
+ * The local player. Every action goes through {@link MultiPlayerGameMode} / the packet listener, i.e. exactly the
+ * packets a human produces, so server-side validation (reach, anti-cheat) applies unchanged.
+ *
+ * <p>The LocalPlayer object is replaced on respawn and dimension change, so it is looked up on every use; the
+ * task runner survives those swaps.
  */
 public final class ClientActor implements Actor {
     public static final ClientActor INSTANCE = new ClientActor();
     private final TaskRunner tasks = new TaskRunner();
+    private final AgentInput input = new AgentInput();
 
     private ClientActor() {}
+
+    private static Minecraft mc() {
+        return Minecraft.getInstance();
+    }
+
+    private static MultiPlayerGameMode gm() {
+        MultiPlayerGameMode g = mc().gameMode;
+        if (g == null) throw RpcException.unavailable("not in a world");
+        return g;
+    }
 
     @Override
     public String name() {
@@ -23,13 +49,13 @@ public final class ClientActor implements Actor {
 
     @Override
     public LocalPlayer player() {
-        LocalPlayer p = Minecraft.getInstance().player;
+        LocalPlayer p = mc().player;
         if (p == null) throw RpcException.unavailable("no player (join a world first)");
         return p;
     }
 
     public boolean present() {
-        return Minecraft.getInstance().player != null;
+        return mc().player != null;
     }
 
     @Override
@@ -40,5 +66,150 @@ public final class ClientActor implements Actor {
     @Override
     public TaskRunner tasks() {
         return tasks;
+    }
+
+    // ---- movement --------------------------------------------------------------------------------------------
+
+    @Override
+    public boolean canMove() {
+        return true;
+    }
+
+    @Override
+    public void move(float forward, float strafe, boolean jump, boolean sneak, boolean sprint) {
+        LocalPlayer p = player();
+        boolean idle = forward == 0 && strafe == 0 && !jump && !sneak;
+        if (idle) {
+            // Hand control back to the keyboard.
+            if (p.input instanceof AgentInput) p.input = new KeyboardInput(mc().options);
+            p.setSprinting(false);
+            return;
+        }
+        input.forward = forward;
+        input.strafe = strafe;
+        input.jump = jump;
+        input.sneak = sneak;
+        if (p.input != input) p.input = input;
+        p.setSprinting(sprint && forward > 0);
+    }
+
+    @Override
+    public void setRotation(float yaw, float pitch) {
+        LocalPlayer p = player();
+        p.setYRot(yaw);
+        p.setXRot(pitch);
+        p.setYHeadRot(yaw);
+    }
+
+    // ---- blocks and items -----------------------------------------------------------------------------------
+
+    @Override
+    public boolean startBreaking(BlockPos pos, Direction face) {
+        return gm().startDestroyBlock(pos, face);
+    }
+
+    @Override
+    public boolean continueBreaking(BlockPos pos, Direction face) {
+        if (player().level().getBlockState(pos).isAir()) return true;
+        gm().continueDestroyBlock(pos, face);
+        player().swing(InteractionHand.MAIN_HAND);
+        return player().level().getBlockState(pos).isAir();
+    }
+
+    @Override
+    public void stopBreaking() {
+        gm().stopDestroyBlock();
+    }
+
+    @Override
+    public InteractionResult useItemOn(InteractionHand hand, BlockHitResult hit) {
+        InteractionResult r = gm().useItemOn(player(), hand, hit);
+        if (r.shouldSwing()) player().swing(hand);
+        return r;
+    }
+
+    @Override
+    public InteractionResult useItem(InteractionHand hand) {
+        InteractionResult r = gm().useItem(player(), hand);
+        if (r.shouldSwing()) player().swing(hand);
+        return r;
+    }
+
+    @Override
+    public void holdUse(boolean down) {
+        mc().options.keyUse.setDown(down);
+        if (!down && player().isUsingItem()) gm().releaseUsingItem(player());
+    }
+
+    @Override
+    public void attack(Entity target) {
+        gm().attack(player(), target);
+        player().swing(InteractionHand.MAIN_HAND);
+    }
+
+    @Override
+    public InteractionResult interact(Entity target, InteractionHand hand) {
+        return gm().interact(player(), target, hand);
+    }
+
+    @Override
+    public void swing(InteractionHand hand) {
+        player().swing(hand);
+    }
+
+    @Override
+    public void selectHotbar(int slot) {
+        player().getInventory().selected = slot;
+        player().connection.send(new ServerboundSetCarriedItemPacket(slot));
+    }
+
+    @Override
+    public boolean dropSelected(boolean fullStack) {
+        return player().drop(fullStack);
+    }
+
+    // ---- menus ----------------------------------------------------------------------------------------------
+
+    @Override
+    public void clickSlot(int slot, int button, ClickType type) {
+        LocalPlayer p = player();
+        var menu = p.containerMenu;
+        if (slot != -999 && (slot < 0 || slot >= menu.slots.size())) throw RpcException.invalidParams("slot " + slot + " out of range 0.." + (menu.slots.size() - 1));
+        gm().handleInventoryMouseClick(menu.containerId, slot, button, type, p);
+    }
+
+    @Override
+    public void menuButton(int buttonId) {
+        gm().handleInventoryButtonClick(player().containerMenu.containerId, buttonId);
+    }
+
+    @Override
+    public void closeMenu() {
+        LocalPlayer p = player();
+        if (p.containerMenu != p.inventoryMenu) p.closeContainer();
+        else if (mc().screen != null) mc().setScreen(null);
+    }
+
+    @Override
+    public void placeRecipe(RecipeHolder<?> recipe, boolean all) {
+        gm().handlePlaceRecipe(player().containerMenu.containerId, recipe, all);
+    }
+
+    @Override
+    public boolean knowsRecipe(RecipeHolder<?> recipe) {
+        return player().getRecipeBook().contains(recipe);
+    }
+
+    // ---- chat -----------------------------------------------------------------------------------------------
+
+    @Override
+    public void chat(String text) {
+        player().connection.sendChat(text);
+    }
+
+    @Override
+    public void command(String command) {
+        if (!AllayConfig.CLIENT_ALLOW_COMMANDS.get()) throw RpcException.unavailable("commands are disabled in the Allay client config");
+        player().connection.sendCommand(command.startsWith("/") ? command.substring(1) : command);
     }
 }

@@ -1,0 +1,156 @@
+package dev.allay.gametest;
+
+import static dev.allay.gametest.BridgeGameTests.TOKEN;
+import static dev.allay.gametest.BridgeGameTests.bridge;
+import static dev.allay.gametest.BridgeGameTests.check;
+import static dev.allay.gametest.BridgeGameTests.pos;
+import static dev.allay.gametest.BridgeGameTests.result;
+
+import com.google.gson.JsonObject;
+import dev.allay.AllayMod;
+import dev.allay.bridge.Json;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+/** Bot-driven action tests: spawn a bot over the bridge and make it walk, mine, place and craft. */
+@GameTestHolder(AllayMod.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class ActionGameTests {
+
+    /** Runs bridge calls (and in-world setup steps) strictly one after another, polled from succeedWhen. */
+    static final class Script {
+        private record Step(String label, Runnable local, String method, Supplier<JsonObject> params, Consumer<JsonObject> check) {}
+
+        private final List<Step> steps = new ArrayList<>();
+        private final BridgeTestClient client = new BridgeTestClient(bridge().port(), TOKEN);
+        private int index;
+        private int pending = -1;
+
+        Script call(String method, Supplier<JsonObject> params, Consumer<JsonObject> check) {
+            steps.add(new Step(method, null, method, params, check));
+            return this;
+        }
+
+        Script call(String method, JsonObject params, Consumer<JsonObject> check) {
+            return call(method, () -> params, check);
+        }
+
+        Script run(String label, Runnable r) {
+            steps.add(new Step(label, r, null, null, null));
+            return this;
+        }
+
+        void await(GameTestHelper helper) {
+            helper.succeedWhen(() -> {
+                if (client.error() != null) throw new GameTestAssertException("socket error: " + client.error());
+                while (index < steps.size()) {
+                    Step s = steps.get(index);
+                    if (s.local != null) {
+                        s.local.run();
+                        index++;
+                        continue;
+                    }
+                    if (pending < 0) pending = client.call(s.method, s.params.get());
+                    JsonObject res = client.response(pending);
+                    if (res == null) throw new GameTestAssertException("waiting for step " + index + " " + s.label);
+                    org.slf4j.LoggerFactory.getLogger("allaymcp/gametest").info("step {} {} -> {}", index, s.label, res);
+                    try {
+                        s.check.accept(res);
+                    } catch (GameTestAssertException e) {
+                        // Fail for real: a failed check must not be retried as "not yet".
+                        helper.fail("step " + index + " " + s.label + ": " + e.getMessage() + " in " + res);
+                        return;
+                    }
+                    pending = -1;
+                    index++;
+                }
+                client.close();
+            });
+        }
+    }
+
+    static ServerPlayer bot(GameTestHelper helper, String name) {
+        ServerPlayer p = helper.getLevel().getServer().getPlayerList().getPlayerByName(name);
+        if (p == null) throw new GameTestAssertException("bot " + name + " not online");
+        return p;
+    }
+
+    static JsonObject vec(BlockPos p) {
+        return Json.obj("x", p.getX() + 0.5, "y", p.getY(), "z", p.getZ() + 0.5);
+    }
+
+    static int change(JsonObject result, String item) {
+        JsonObject ch = result.getAsJsonObject("inventory_change");
+        return ch != null && ch.has(item) ? ch.get(item).getAsInt() : 0;
+    }
+
+    @GameTest(template = "floor_16", timeoutTicks = 1600)
+    public static void botWalksMinesPlacesAndCrafts(GameTestHelper helper) {
+        String name = "AllayTestA";
+        // Relative y=0 is the structure block layer; the template's floor is y=1, so feet stand at y=2.
+        // A wall across most of the area so the path has to go around it.
+        for (int z = 0; z <= 11; z++) {
+            helper.setBlock(7, 2, z, Blocks.STONE);
+            helper.setBlock(7, 3, z, Blocks.STONE);
+        }
+        helper.setBlock(12, 2, 3, Blocks.OAK_LOG);
+        BlockPos start = helper.absolutePos(new BlockPos(2, 2, 2));
+        BlockPos dest = helper.absolutePos(new BlockPos(12, 2, 2));
+        BlockPos log = helper.absolutePos(new BlockPos(12, 2, 3));
+        BlockPos placeAt = helper.absolutePos(new BlockPos(10, 2, 2));
+
+        new Script()
+                .call("bot.spawn", Json.obj("name", name, "pos", vec(start), "game_mode", "survival"), r -> {
+                    check(result(r).get("name").getAsString().equals(name), "spawned");
+                })
+                .run("give items", () -> {
+                    ServerPlayer p = bot(helper, name);
+                    p.getInventory().clearContent();
+                    p.getInventory().add(new ItemStack(Items.DIRT, 4));
+                    p.getInventory().setItem(20, new ItemStack(Items.STONE_AXE)); // main inventory: must be swapped into the hotbar
+                })
+                .call("action.move_to", Json.obj("pos", pos(dest), "actor", name), r -> {
+                    JsonObject o = result(r);
+                    check(o.get("arrived").getAsBoolean(), "arrived");
+                })
+                .call("action.mine", Json.obj("pos", pos(log), "actor", name), r -> {
+                    JsonObject o = result(r);
+                    check(o.get("broken").getAsBoolean(), "broken");
+                    check(change(o, "minecraft:oak_log") == 1, "picked up the log");
+                    check(o.get("tool").getAsString().equals("minecraft:stone_axe"), "used the axe");
+                })
+                .call("action.place", Json.obj("pos", pos(placeAt), "item", "minecraft:dirt", "actor", name), r -> {
+                    check(result(r).get("placed").getAsBoolean(), "placed");
+                })
+                .run("dirt in world", () -> helper.assertBlockPresent(Blocks.DIRT, new BlockPos(10, 2, 2)))
+                .call("menu.craft", Json.obj("item", "minecraft:oak_planks", "actor", name), r -> {
+                    check(change(result(r), "minecraft:oak_planks") == 4, "4 planks crafted");
+                })
+                .call("player.inventory", Json.obj("actor", name), r -> {
+                    check(result(r).toString().contains("minecraft:oak_planks"), "planks in inventory");
+                })
+                .call("bot.despawn", Json.obj("name", name), r -> check(result(r).has("despawned"), "despawned"))
+                .await(helper);
+    }
+
+    @GameTest(template = "floor_8", timeoutTicks = 400)
+    public static void botMethodsValidateInput(GameTestHelper helper) {
+        new Script()
+                .call("bot.spawn", Json.obj("name", "x"), r -> check(r.has("error"), "short name rejected"))
+                .call("action.move_to", Json.obj("pos", Json.obj("x", 0, "y", 0, "z", 0), "actor", "NoSuchBot"),
+                        r -> check(r.has("error"), "unknown actor rejected"))
+                .await(helper);
+    }
+}

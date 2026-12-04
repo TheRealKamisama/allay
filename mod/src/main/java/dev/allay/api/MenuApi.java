@@ -1,0 +1,156 @@
+package dev.allay.api;
+
+import com.google.gson.JsonObject;
+import dev.allay.actor.Actor;
+import dev.allay.actor.tasks.CraftTask;
+import dev.allay.bridge.Json;
+import dev.allay.bridge.RpcException;
+import dev.allay.bridge.RpcMethod;
+import dev.allay.bridge.RpcRegistry;
+import dev.allay.bridge.Schema;
+import dev.allay.bridge.Scope;
+import java.util.Comparator;
+import java.util.Locale;
+import java.util.Optional;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.CraftingMenu;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.RecipeType;
+
+/** Generic menu (GUI) interaction by slot index: works for chests, furnaces and any modded machine container. */
+public final class MenuApi {
+    private MenuApi() {}
+
+    public static void register(RpcRegistry<Ctx> r) {
+        r.register(RpcMethod.<Ctx>builder("menu.get")
+                .desc("Describe the open menu: type, slot sections (machine vs player inventory), non-empty slots, the item on "
+                        + "the cursor and the menu's synced numbers (progress/energy). With no menu open, describes the inventory menu.")
+                .params(Schema.object().opt("detail", Schema.bool(false), "Include player-inventory slots and item components"))
+                .actor()
+                .handler(c -> MenuInfo.describe(c.actor().player(), c.p().bool("detail", false))));
+
+        r.register(RpcMethod.<Ctx>builder("menu.click")
+                .scope(Scope.ACT)
+                .desc("Raw click on a menu slot. type: pickup (button 0 = left, 1 = right), quick_move (shift-click), "
+                        + "swap (button = hotbar 0-8), throw, clone, pickup_all, quick_craft. Slot -999 = outside (drop cursor).")
+                .params(Schema.object()
+                        .req("slot", Schema.integer(), "Menu slot index (see menu_get)")
+                        .opt("button", Schema.integer(0, 40, 0), "Mouse button / hotbar index")
+                        .opt("type", Schema.choice("pickup", "pickup", "quick_move", "swap", "throw", "clone", "pickup_all", "quick_craft"), "Click type"))
+                .actor()
+                .handler(MenuApi::click));
+
+        r.register(RpcMethod.<Ctx>builder("menu.transfer")
+                .scope(Scope.ACT)
+                .desc("Move items between menu slots. Without 'to': shift-click (into the machine, or back to the inventory). "
+                        + "With 'to': move the whole stack, or exactly 'count' items, onto that slot.")
+                .params(Schema.object()
+                        .req("from", Schema.integer(), "Source slot")
+                        .opt("to", Schema.integer(), "Destination slot")
+                        .opt("count", Schema.integer(1, 64, 64), "How many items (with 'to')"))
+                .actor()
+                .handler(MenuApi::transfer));
+
+        r.register(RpcMethod.<Ctx>builder("menu.button")
+                .scope(Scope.ACT)
+                .desc("Press a menu button by id (enchanting table option 0-2, stonecutter recipe index, loom pattern ...). "
+                        + "Mod GUIs with custom buttons may need screen_click on the client instead.")
+                .params(Schema.object().req("id", Schema.integer(), "Button id"))
+                .actor()
+                .handler(c -> {
+                    c.actor().menuButton(c.p().integer("id"));
+                    return MenuInfo.describe(c.actor().player(), false);
+                }));
+
+        r.register(RpcMethod.<Ctx>builder("menu.close")
+                .scope(Scope.ACT)
+                .desc("Close the open menu/screen.")
+                .actor()
+                .handler(c -> {
+                    c.actor().closeMenu();
+                    return Json.obj("closed", true);
+                }));
+
+        r.register(RpcMethod.<Ctx>builder("menu.craft")
+                .scope(Scope.ACT)
+                .desc("Craft a crafting-table recipe `times` times in the open crafting table (or the 2x2 inventory grid if no "
+                        + "menu is open). Give `item` (picks a recipe you can afford) or an exact `recipe` id. Results go to the inventory.")
+                .params(Schema.object()
+                        .opt("item", Schema.str(), "Item to craft")
+                        .opt("recipe", Schema.str(), "Exact recipe id")
+                        .opt("times", Schema.integer(1, 64, 1), "Number of crafts"))
+                .actor()
+                .isLong()
+                .handler(MenuApi::craft));
+    }
+
+    static Object click(Ctx c) {
+        Actor a = c.actor();
+        String type = c.p().str("type", "pickup").toUpperCase(Locale.ROOT);
+        ClickType ct;
+        try {
+            ct = ClickType.valueOf(type);
+        } catch (IllegalArgumentException e) {
+            throw RpcException.invalidParams("bad click type " + type);
+        }
+        a.clickSlot(c.p().integer("slot"), c.p().integer("button", 0), ct);
+        return MenuInfo.describe(a.player(), false);
+    }
+
+    static Object transfer(Ctx c) {
+        Actor a = c.actor();
+        Player p = a.player();
+        AbstractContainerMenu menu = p.containerMenu;
+        int from = c.p().integer("from");
+        if (from < 0 || from >= menu.slots.size()) throw RpcException.invalidParams("bad 'from' slot");
+        if (menu.getSlot(from).getItem().isEmpty()) throw RpcException.failed("empty_slot", "slot " + from + " is empty");
+        if (!menu.getCarried().isEmpty()) throw RpcException.failed("cursor_busy", "the cursor holds an item; put it somewhere first (menu_click)");
+        if (!c.p().has("to")) {
+            a.clickSlot(from, 0, ClickType.QUICK_MOVE);
+        } else {
+            int to = c.p().integer("to");
+            if (to < 0 || to >= menu.slots.size()) throw RpcException.invalidParams("bad 'to' slot");
+            int count = c.p().integer("count", 64, 1, 64);
+            a.clickSlot(from, 0, ClickType.PICKUP);
+            if (count >= menu.getCarried().getCount()) {
+                a.clickSlot(to, 0, ClickType.PICKUP);
+            } else {
+                for (int i = 0; i < count; i++) a.clickSlot(to, 1, ClickType.PICKUP);
+            }
+            if (!menu.getCarried().isEmpty()) a.clickSlot(from, 0, ClickType.PICKUP);
+        }
+        return MenuInfo.describe(p, false);
+    }
+
+    @SuppressWarnings("unchecked")
+    static Object craft(Ctx c) {
+        Actor a = c.actor();
+        var rm = a.level().getRecipeManager();
+        RecipeHolder<CraftingRecipe> holder;
+        if (c.p().has("recipe")) {
+            var h = rm.byKey(Lookup.rl(c.p().str("recipe"))).orElseThrow(() -> RpcException.invalidParams("unknown recipe"));
+            if (!(h.value() instanceof CraftingRecipe)) throw RpcException.invalidParams("not a crafting-table recipe; use the machine's menu instead");
+            holder = (RecipeHolder<CraftingRecipe>) h;
+        } else if (c.p().has("item")) {
+            Item item = Lookup.item(c.p().str("item"));
+            Player p = a.player();
+            boolean table = p.containerMenu instanceof CraftingMenu;
+            var contents = new net.minecraft.world.entity.player.StackedContents();
+            p.getInventory().fillStackedContents(contents);
+            Optional<RecipeHolder<CraftingRecipe>> best = rm.getAllRecipesFor(RecipeType.CRAFTING).stream()
+                    .filter(h -> h.value().getResultItem(a.level().registryAccess()).is(item))
+                    .filter(h -> table || h.value().canCraftInDimensions(2, 2))
+                    .max(Comparator.comparingInt(h -> contents.canCraft(h.value(), null) ? 1 : 0));
+            holder = best.orElseThrow(() -> RpcException.failed("no_recipe",
+                    "no crafting recipe for " + BuiltInRegistries.ITEM.getKey(item) + (table ? "" : " that fits 2x2 (open a crafting table)")));
+        } else {
+            throw RpcException.invalidParams("give item or recipe");
+        }
+        return ActionApi.start(c, new CraftTask(a, holder, c.p().integer("times", 1, 1, 64)), 60);
+    }
+}

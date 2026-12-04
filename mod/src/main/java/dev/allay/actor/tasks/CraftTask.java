@@ -1,0 +1,147 @@
+package dev.allay.actor.tasks;
+
+import com.google.gson.JsonObject;
+import dev.allay.actor.Actor;
+import dev.allay.actor.Inv;
+import dev.allay.actor.TaskRunner;
+import dev.allay.bridge.RpcException;
+import java.util.List;
+import java.util.Map;
+import net.minecraft.core.NonNullList;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.CraftingMenu;
+import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.ShapedRecipe;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * Crafts a crafting-table recipe {@code times} times in the open crafting grid (the 2x2 inventory grid when no
+ * menu is open). Uses the recipe book when the recipe is unlocked, otherwise fills the grid with normal slot
+ * clicks, which works for any recipe on any server.
+ */
+public final class CraftTask implements TaskRunner.Task {
+    private final Actor a;
+    private final RecipeHolder<CraftingRecipe> recipe;
+    private final int times;
+    private int done;
+    private int step;
+    private int waitUntil;
+    private Map<String, Integer> before = Map.of();
+
+    public CraftTask(Actor a, RecipeHolder<CraftingRecipe> recipe, int times) {
+        this.a = a;
+        this.recipe = recipe;
+        this.times = times;
+    }
+
+    @Override
+    public String name() {
+        return "craft";
+    }
+
+    @Override
+    public String progress() {
+        return done + "/" + times + " crafted";
+    }
+
+    @Override
+    public @Nullable Object tick(int tick) {
+        Player p = a.player();
+        AbstractContainerMenu menu = p.containerMenu;
+        int gw, gh;
+        if (menu instanceof CraftingMenu) {
+            gw = 3;
+            gh = 3;
+        } else if (menu instanceof InventoryMenu) {
+            gw = 2;
+            gh = 2;
+        } else {
+            throw RpcException.failed("no_crafting_menu", "open a crafting table first (action_use_block on it), or close other menus for 2x2 crafting");
+        }
+        if (!recipe.value().canCraftInDimensions(gw, gh)) {
+            throw RpcException.failed("grid_too_small", "this recipe needs a 3x3 crafting table");
+        }
+        if (tick < waitUntil) return null;
+        if (step == 0) {
+            if (done == 0) before = Inv.counts(p);
+            if (done >= times) return result();
+            if (!fill(p, menu, gw)) {
+                if (done == 0) throw RpcException.failed("missing_ingredients", "not enough ingredients for " + recipe.id());
+                return result();
+            }
+            step = 1;
+            waitUntil = tick + 2;
+            return null;
+        }
+        // step 1: take the result
+        Slot out = menu.getSlot(0);
+        if (out.getItem().isEmpty()) {
+            if (tick > waitUntil + 6) throw RpcException.failed("no_result", "the grid did not produce " + recipe.id());
+            return null;
+        }
+        a.clickSlot(0, 0, ClickType.QUICK_MOVE);
+        done++;
+        step = 0;
+        waitUntil = tick + 1;
+        return null;
+    }
+
+    /** Places one craft's worth of ingredients. Returns false if something is missing. */
+    private boolean fill(Player p, AbstractContainerMenu menu, int gridW) {
+        // Recipe book path: quick and server-validated, but only for unlocked recipes.
+        // Bots unlock recipes on demand (they have no progression to protect); real players keep their own book.
+        if (p instanceof ServerPlayer sp && p instanceof dev.allay.server.bot.AllayBot && !sp.getRecipeBook().contains(recipe)) {
+            sp.awardRecipes(List.of(recipe));
+        }
+        boolean known = a.knowsRecipe(recipe);
+        if (known && hasIngredients(p)) {
+            a.placeRecipe(recipe, false);
+            return true;
+        }
+        if (!hasIngredients(p)) return false;
+        // Manual path: pick up a stack, right-click one item into the grid cell, put the rest back.
+        NonNullList<Ingredient> ings = recipe.value().getIngredients();
+        int rw = recipe.value() instanceof ShapedRecipe s ? s.getWidth() : gridW;
+        for (int i = 0; i < ings.size(); i++) {
+            Ingredient ing = ings.get(i);
+            if (ing.isEmpty()) continue;
+            int gridSlot = 1 + (i / rw) * gridW + (i % rw);
+            int src = findSource(menu, ing);
+            if (src < 0) return false;
+            a.clickSlot(src, 0, ClickType.PICKUP);
+            a.clickSlot(gridSlot, 1, ClickType.PICKUP);
+            a.clickSlot(src, 0, ClickType.PICKUP);
+        }
+        return true;
+    }
+
+    private boolean hasIngredients(Player p) {
+        var contents = new net.minecraft.world.entity.player.StackedContents();
+        p.getInventory().fillStackedContents(contents);
+        return contents.canCraft(recipe.value(), null);
+    }
+
+    private static int findSource(AbstractContainerMenu menu, Ingredient ing) {
+        for (int i = 0; i < menu.slots.size(); i++) {
+            Slot s = menu.slots.get(i);
+            if (s.container instanceof Inventory && !s.getItem().isEmpty() && ing.test(s.getItem())) return i;
+        }
+        return -1;
+    }
+
+    private JsonObject result() {
+        JsonObject o = new JsonObject();
+        o.addProperty("crafted", done);
+        o.addProperty("recipe", recipe.id().toString());
+        o.add("inventory_change", Inv.diff(before, Inv.counts(a.player())));
+        return o;
+    }
+}

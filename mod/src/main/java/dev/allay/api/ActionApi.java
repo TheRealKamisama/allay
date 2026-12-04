@@ -1,0 +1,261 @@
+package dev.allay.api;
+
+import com.google.gson.JsonObject;
+import dev.allay.actor.Actor;
+import dev.allay.actor.Inv;
+import dev.allay.actor.tasks.AttackTask;
+import dev.allay.actor.tasks.CollectTask;
+import dev.allay.actor.tasks.MineManyTask;
+import dev.allay.actor.tasks.MineTask;
+import dev.allay.actor.tasks.MoveTask;
+import dev.allay.actor.tasks.PlaceTask;
+import dev.allay.actor.tasks.UseBlockTask;
+import dev.allay.actor.tasks.UseItemTask;
+import dev.allay.bridge.Json;
+import dev.allay.bridge.RpcException;
+import dev.allay.bridge.RpcMethod;
+import dev.allay.bridge.RpcRegistry;
+import dev.allay.bridge.Schema;
+import dev.allay.bridge.Scope;
+import java.util.List;
+import java.util.function.Predicate;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
+
+/** Actions with the same rules as a human player: reach, break times, real packets (client) or game mode (server). */
+public final class ActionApi {
+    private ActionApi() {}
+
+    private static RpcMethod.Builder<Ctx> act(String name) {
+        return RpcMethod.<Ctx>builder(name).scope(Scope.ACT).actor();
+    }
+
+    public static void register(RpcRegistry<Ctx> r) {
+        r.register(act("action.move_to")
+                .desc("Walk to a position using pathfinding (walks, jumps 1 block, drops up to 3, climbs ladders, swims; "
+                        + "does not dig or bridge). Returns when arrived or fails with the reason.")
+                .params(Schema.object()
+                        .req("pos", Schema.pos(), "Destination (feet position)")
+                        .opt("range", Schema.number(0, 32, 1), "Stop within this many blocks")
+                        .opt("sprint", Schema.bool(false), "Sprint on long straight stretches"))
+                .isLong()
+                .handler(c -> start(c, MoveTask.near(c.actor(), WorldApi.pos(c, "pos"), c.p().number("range", 1), c.p().bool("sprint", false)), 120)));
+
+        r.register(act("action.mine")
+                .desc("Break a block like a player: walks into reach (approach), picks the best tool from the inventory, "
+                        + "mines for the real break time, then picks up drops (collect). Reports inventory change.")
+                .params(Schema.object()
+                        .req("pos", Schema.pos(), "Block to break")
+                        .opt("approach", Schema.bool(true), "Walk into reach first")
+                        .opt("collect", Schema.bool(true), "Pick up the drops"))
+                .isLong()
+                .handler(c -> start(c, new MineTask(c.actor(), WorldApi.pos(c, "pos"), c.p().bool("approach", true), c.p().bool("collect", true)), 90)));
+
+        r.register(act("action.mine_many")
+                .desc("Mine up to `count` blocks matching specs near the actor (nearest first), e.g. blocks=['#minecraft:logs'] "
+                        + "to chop a tree, ['iron_ore'] for ore. Specs: id, #tag or substring.")
+                .params(Schema.object()
+                        .req("blocks", Schema.array(Schema.str()), "Block specs")
+                        .opt("count", Schema.integer(1, 256, 8), "How many to mine")
+                        .opt("radius", Schema.integer(1, 32, 12), "Search radius around the actor")
+                        .opt("collect", Schema.bool(true), "Pick up drops"))
+                .isLong()
+                .handler(c -> {
+                    Actor a = c.actor();
+                    var match = Lookup.blocks(c.p().strings("blocks"));
+                    return start(c, new MineManyTask(a, match, a.player().blockPosition(), c.p().integer("radius", 12, 1, 32),
+                            c.p().integer("count", 8, 1, 256), c.p().bool("collect", true)), 600);
+                }));
+
+        r.register(act("action.place")
+                .desc("Place a block from the inventory at a position (clicks an adjacent block face like a player). "
+                        + "The target must be air/replaceable and next to an existing block.")
+                .params(Schema.object()
+                        .req("pos", Schema.pos(), "Where the new block goes")
+                        .opt("item", Schema.str(), "Item to place (id, #tag or substring); default: held item")
+                        .opt("against", Schema.enumOf("down", "up", "north", "south", "east", "west"),
+                                "Which neighbour to click against (default: below, then sides). Affects orientation of some blocks.")
+                        .opt("approach", Schema.bool(true), "Walk into reach first"))
+                .isLong()
+                .handler(c -> {
+                    Direction against = c.p().has("against") ? dir(c.p().str("against")) : null;
+                    return start(c, new PlaceTask(c.actor(), WorldApi.pos(c, "pos"), itemMatch(c), against == null ? null : against.getOpposite(),
+                            c.p().bool("approach", true)), 60);
+                }));
+
+        r.register(act("action.use_block")
+                .desc("Right-click a block: open a chest/machine GUI (then use menu_* tools), press a button, flip a lever, "
+                        + "or use the held/chosen item on the block (bucket, flint and steel, wrench ...). Reports the opened menu.")
+                .params(Schema.object()
+                        .req("pos", Schema.pos(), "Block to use")
+                        .opt("item", Schema.str(), "Hold this item while using (id, #tag, substring)")
+                        .opt("face", Schema.enumOf("down", "up", "north", "south", "east", "west"), "Face to click (default: facing the actor)")
+                        .opt("sneak", Schema.bool(false), "Sneak-click (e.g. wrench dismantle, place on a chest)")
+                        .opt("approach", Schema.bool(true), "Walk into reach first"))
+                .isLong()
+                .handler(c -> start(c, new UseBlockTask(c.actor(), WorldApi.pos(c, "pos"),
+                        c.p().has("face") ? dir(c.p().str("face")) : null, itemMatch(c), c.p().bool("sneak", false), c.p().bool("approach", true)), 60)));
+
+        r.register(act("action.use_item")
+                .desc("Use an item in the air: eat/drink (held until finished), throw, draw and release a bow (hold_ticks), "
+                        + "open an item's own GUI (backpacks, tablets).")
+                .params(Schema.object()
+                        .opt("item", Schema.str(), "Item to use (moved to the main hand); default: held item")
+                        .opt("hand", Schema.choice("main", "main", "off"), "Hand")
+                        .opt("hold_ticks", Schema.integer(1, 200, 40), "Max ticks to keep using"))
+                .isLong()
+                .handler(c -> start(c, new UseItemTask(c.actor(), itemMatch(c),
+                        c.p().str("hand", "main").equals("off") ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND,
+                        c.p().integer("hold_ticks", 40, 1, 200)), 30)));
+
+        r.register(act("action.attack")
+                .desc("Attack an entity (by eid from world_entities), approaching it and waiting for full attack cooldown "
+                        + "between hits, until `hits` or it dies.")
+                .params(Schema.object()
+                        .req("eid", Schema.integer(), "Entity id")
+                        .opt("hits", Schema.integer(1, 50, 5), "Max hits")
+                        .opt("approach", Schema.bool(true), "Chase into reach"))
+                .isLong()
+                .handler(c -> start(c, new AttackTask(c.actor(), c.p().integer("eid"), c.p().integer("hits", 5, 1, 50), c.p().bool("approach", true)), 60)));
+
+        r.register(act("action.interact_entity")
+                .desc("Right-click an entity: trade with a villager, mount, shear, feed/breed animals, open a minecart chest ...")
+                .params(Schema.object()
+                        .req("eid", Schema.integer(), "Entity id")
+                        .opt("hand", Schema.choice("main", "main", "off"), "Hand"))
+                .handler(ActionApi::interactEntity));
+
+        r.register(act("action.look_at")
+                .desc("Turn to face a block position or point.")
+                .params(Schema.object().req("pos", Schema.vec(), "Point to look at"))
+                .handler(c -> {
+                    double[] v = c.p().vec("pos");
+                    c.actor().lookAt(new Vec3(v[0], v[1], v[2]));
+                    return Json.obj("yaw", Ser.round(c.actor().player().getYRot()), "pitch", Ser.round(c.actor().player().getXRot()));
+                }));
+
+        r.register(act("action.select")
+                .desc("Put an item in the main hand: by hotbar slot (0-8) or by item (moved from the inventory into the hotbar).")
+                .params(Schema.object()
+                        .opt("slot", Schema.integer(), "Hotbar slot 0-8")
+                        .opt("item", Schema.str(), "Item id, #tag or substring"))
+                .handler(ActionApi::select));
+
+        r.register(act("action.drop")
+                .desc("Drop items: the held stack, or a given inventory slot (0-35). all=false drops one item.")
+                .params(Schema.object()
+                        .opt("slot", Schema.integer(), "Inventory slot (default: held)")
+                        .opt("all", Schema.bool(true), "Whole stack"))
+                .handler(ActionApi::drop));
+
+        r.register(act("action.collect_items")
+                .desc("Walk over dropped items near the actor to pick them up.")
+                .params(Schema.object().opt("radius", Schema.number(1, 16, 6), "Radius"))
+                .isLong()
+                .handler(c -> start(c, new CollectTask(c.actor(), c.actor().player().position(), c.p().number("radius", 6), 400), 30)));
+
+        r.register(act("action.stop")
+                .desc("Stop whatever the actor is doing (cancels the running long action) and release all inputs.")
+                .handler(c -> {
+                    boolean had = c.actor().tasks().cancel("stopped by agent");
+                    c.actor().stopMoving();
+                    c.actor().holdUse(false);
+                    return Json.obj("stopped", had);
+                }));
+
+        r.register(act("action.status")
+                .scope(Scope.READ)
+                .desc("What long action (if any) the actor is running right now.")
+                .handler(c -> {
+                    var t = c.actor().tasks().current();
+                    return t == null ? Json.obj("busy", false) : Json.obj("busy", true, "task", t.name(), "progress", t.progress());
+                }));
+
+        r.register(act("chat.send")
+                .desc("Send a chat message as the actor (visible to other players).")
+                .params(Schema.object().req("text", Schema.str(), "Message"))
+                .handler(c -> {
+                    String t = c.p().str("text");
+                    if (t.startsWith("/")) throw RpcException.invalidParams("use chat_command for commands");
+                    if (t.length() > 256) throw RpcException.invalidParams("max 256 characters");
+                    c.actor().chat(t);
+                    return Json.obj("sent", true);
+                }));
+
+        r.register(act("chat.command")
+                .desc("Run a command as the actor (e.g. 'home', 'tpa Steve'). The server checks the actor's own permissions.")
+                .params(Schema.object().req("command", Schema.str(), "Command without the leading slash"))
+                .handler(c -> {
+                    c.actor().command(c.p().str("command"));
+                    return Json.obj("sent", true);
+                }));
+    }
+
+    // ---- helpers ----------------------------------------------------------------------------------------------
+
+    static Object start(Ctx c, dev.allay.actor.TaskRunner.Task task, double defaultTimeout) {
+        double timeout = c.p().number("timeout_s", defaultTimeout);
+        return c.actor().tasks().start(task, Math.min(timeout, 900));
+    }
+
+    static @Nullable Predicate<ItemStack> itemMatch(Ctx c) {
+        String spec = c.p().optStr("item");
+        return spec == null ? null : Lookup.items(List.of(spec));
+    }
+
+    static Direction dir(String s) {
+        Direction d = Direction.byName(s);
+        if (d == null) throw RpcException.invalidParams("bad direction " + s);
+        return d;
+    }
+
+    static Object interactEntity(Ctx c) {
+        Actor a = c.actor();
+        Entity e = a.level().getEntity(c.p().integer("eid"));
+        if (e == null) throw RpcException.failed("no_entity", "no entity with that id nearby");
+        if (!a.player().canInteractWithEntity(e, -0.3)) throw RpcException.failed("out_of_reach", "entity is out of reach; move closer");
+        a.lookAt(e.getBoundingBox().getCenter());
+        InteractionResult r = a.interact(e, c.p().str("hand", "main").equals("off") ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND);
+        JsonObject o = Json.obj("result", r.toString().toLowerCase());
+        Player p = a.player();
+        if (p.containerMenu != p.inventoryMenu) o.add("menu", MenuInfo.describe(p, false));
+        return o;
+    }
+
+    static Object select(Ctx c) {
+        Actor a = c.actor();
+        if (c.p().has("slot")) {
+            int s = c.p().integer("slot");
+            if (s < 0 || s > 8) throw RpcException.invalidParams("slot must be 0-8");
+            a.selectHotbar(s);
+        } else {
+            Predicate<ItemStack> m = itemMatch(c);
+            if (m == null) throw RpcException.invalidParams("give slot or item");
+            int idx = Inv.find(a.player(), m);
+            if (idx < 0) throw RpcException.failed("missing_item", "no such item in the inventory");
+            Inv.toHand(a, idx);
+        }
+        return Json.obj("selected_slot", a.player().getInventory().selected, "main_hand", Ser.item(a.player().getMainHandItem(), false, null));
+    }
+
+    static Object drop(Ctx c) {
+        Actor a = c.actor();
+        Player p = a.player();
+        boolean all = c.p().bool("all", true);
+        if (!c.p().has("slot")) return Json.obj("dropped", a.dropSelected(all));
+        int slot = c.p().integer("slot");
+        if (slot < 0 || slot > 35) throw RpcException.invalidParams("slot must be 0-35");
+        if (p.containerMenu != p.inventoryMenu) a.closeMenu();
+        int menuSlot = slot < 9 ? 36 + slot : slot; // InventoryMenu layout
+        a.clickSlot(menuSlot, all ? 1 : 0, ClickType.THROW);
+        return Json.obj("dropped", true);
+    }
+}

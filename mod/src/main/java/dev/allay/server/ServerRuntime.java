@@ -60,7 +60,12 @@ public final class ServerRuntime {
     void tick() {
         main.setBudgetMillis(AllayConfig.TICK_BUDGET_MS.get());
         main.drain();
-        actors.values().removeIf(a -> a.player().isRemoved() && !a.isBot());
+        for (ServerPlayerActor a : actors.values()) {
+            // Respawning replaces the player object: follow it.
+            ServerPlayer now = server.getPlayerList().getPlayer(a.player().getUUID());
+            if (now != null && now != a.player()) a.rebind(now);
+        }
+        actors.values().removeIf(a -> a.player().isRemoved() && server.getPlayerList().getPlayer(a.player().getUUID()) == null);
         for (ServerPlayerActor a : actors.values()) a.tasks().tick();
     }
 

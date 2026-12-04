@@ -11,10 +11,12 @@ public final class Api {
         WorldApi.register(r);
         RegistryApi.register(r);
         RecipeApi.register(r);
+        ActionApi.register(r);
+        MenuApi.register(r);
     }
 
     /** Methods that need authoritative server data (registered on the server bridge and, for routing, the client). */
     public static void registerServer(RpcRegistry<Ctx> r) {
-        // Filled in by the server-mode phase (inspection, bots, admin).
+        BotApi.register(r);
     }
 }

@@ -1,0 +1,155 @@
+package dev.allay.actor.tasks;
+
+import com.google.gson.JsonObject;
+import dev.allay.actor.Actor;
+import dev.allay.actor.PathFinder;
+import dev.allay.actor.TaskRunner;
+import dev.allay.api.Ser;
+import dev.allay.bridge.RpcException;
+import java.util.List;
+import java.util.function.Predicate;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
+
+/** Walks the actor along an A* path to any position satisfying {@code goal}; repaths when stuck. */
+public final class MoveTask implements TaskRunner.Task {
+    private final Actor a;
+    private final Predicate<BlockPos> goal;
+    private final BlockPos target;
+    private final boolean sprint;
+    private final int maxNodes;
+    private @Nullable List<BlockPos> path;
+    private boolean complete;
+    private int idx;
+    private int repaths;
+    private int lastProgress;
+    private int ticks;
+    private double bestDist = Double.MAX_VALUE;
+
+    public MoveTask(Actor a, Predicate<BlockPos> goal, BlockPos target, boolean sprint) {
+        this.a = a;
+        this.goal = goal;
+        this.target = target;
+        this.sprint = sprint;
+        this.maxNodes = 40_000;
+        if (!a.canMove()) throw RpcException.unavailable("this actor cannot be moved from here");
+    }
+
+    /** Goal: feet within {@code range} blocks of {@code target}. */
+    public static MoveTask near(Actor a, BlockPos target, double range, boolean sprint) {
+        double r2 = range * range;
+        return new MoveTask(a, p -> p.distSqr(target) <= r2 + 1e-6, target, sprint);
+    }
+
+    /** Goal: a spot from which the block at {@code target} is within interaction reach (and not inside it). */
+    public static MoveTask reach(Actor a, BlockPos target) {
+        double reach = Math.max(2.5, a.player().blockInteractionRange() - 0.8);
+        double r2 = reach * reach;
+        Vec3 c = Vec3.atCenterOf(target);
+        return new MoveTask(a, p -> !p.equals(target) && !p.above().equals(target)
+                && new Vec3(p.getX() + 0.5, p.getY() + 1.62, p.getZ() + 0.5).distanceToSqr(c) <= r2, target, false);
+    }
+
+    @Override
+    public String name() {
+        return "move";
+    }
+
+    @Override
+    public String progress() {
+        return path == null ? "planning" : "waypoint " + idx + "/" + path.size() + ", distance " + Ser.round(Math.sqrt(bestDist));
+    }
+
+    public boolean atGoal() {
+        return goal.test(a.player().blockPosition());
+    }
+
+    private void plan() {
+        Player p = a.player();
+        PathFinder.Result r = PathFinder.find(a.level(), p.blockPosition(), goal, target, maxNodes);
+        if (r.path().isEmpty() && !r.complete()) {
+            JsonObject data = new JsonObject();
+            data.addProperty("reason", r.failure());
+            data.addProperty("nodes_searched", r.expanded());
+            throw new RpcException(RpcException.ACTION_FAILED, "no path to " + target.toShortString()
+                    + " (" + r.failure() + "); the area may be blocked, unloaded or need mining/bridging", data);
+        }
+        path = r.path();
+        complete = r.complete();
+        idx = 0;
+        lastProgress = ticks;
+    }
+
+    @Override
+    public @Nullable Object tick(int tick) {
+        ticks = tick;
+        Player p = a.player();
+        if (atGoal()) return done();
+        if (path == null) plan();
+
+        Vec3 pos = p.position();
+        bestDist = Math.min(bestDist, pos.distanceToSqr(Vec3.atBottomCenterOf(target)));
+        while (idx < path.size()) {
+            BlockPos w = path.get(idx);
+            double dx = w.getX() + 0.5 - pos.x, dz = w.getZ() + 0.5 - pos.z;
+            if (dx * dx + dz * dz < 0.35 * 0.35 && Math.abs(pos.y - w.getY()) < 1.1) {
+                idx++;
+                lastProgress = tick;
+            } else {
+                break;
+            }
+        }
+        if (idx >= path.size()) {
+            if (complete) {
+                a.stopMoving();
+                if (atGoal() || tick - lastProgress > 10) return done();
+                return null;
+            }
+            replan("partial path ended");
+            return null;
+        }
+        if (tick - lastProgress > 50) {
+            replan("stuck");
+            return null;
+        }
+
+        BlockPos w = path.get(idx);
+        double dx = w.getX() + 0.5 - pos.x, dz = w.getZ() + 0.5 - pos.z;
+        float yaw = (float) (Mth.atan2(dz, dx) * (180F / Math.PI)) - 90F;
+        a.setRotation(Mth.wrapDegrees(yaw), 0);
+        boolean up = w.getY() > pos.y + 0.4;
+        boolean jump = (up && (p.onGround() || p.isInWater() || p.onClimbable()))
+                || (p.horizontalCollision && p.onGround())
+                || (p.isInWater() && w.getY() >= pos.y - 0.2);
+        double horiz = Math.sqrt(dx * dx + dz * dz);
+        // Slow down for the last step to avoid overshooting drops/edges.
+        float forward = horiz < 0.6 && !up ? 0.5f : 1f;
+        a.move(forward, 0, jump, false, sprint && horiz > 3);
+        return null;
+    }
+
+    private void replan(String why) {
+        if (++repaths > 6) throw RpcException.failed("stuck", "movement got stuck (" + why + ") near " + a.player().blockPosition().toShortString());
+        a.stopMoving();
+        path = null;
+    }
+
+    private JsonObject done() {
+        a.stopMoving();
+        JsonObject o = new JsonObject();
+        o.addProperty("arrived", atGoal());
+        o.add("pos", Ser.vec(a.player().position()));
+        o.addProperty("distance_to_target", Ser.round(Math.sqrt(a.player().blockPosition().distSqr(target))));
+        o.addProperty("ticks", ticks);
+        if (repaths > 0) o.addProperty("repaths", repaths);
+        return o;
+    }
+
+    @Override
+    public void onStop() {
+        a.stopMoving();
+    }
+}

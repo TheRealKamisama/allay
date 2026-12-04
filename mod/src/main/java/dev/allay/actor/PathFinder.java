@@ -1,0 +1,207 @@
+package dev.allay.actor;
+
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.PriorityQueue;
+import java.util.function.Predicate;
+import net.minecraft.core.BlockPos;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * Grid A* for a player-sized walker: walk (incl. diagonals), step up one block, drop up to three, climb ladders,
+ * swim. No block breaking or placing (agents can mine obstacles explicitly). Unloaded chunks are walls.
+ */
+public final class PathFinder {
+    public record Result(List<BlockPos> path, boolean complete, int expanded, @Nullable String failure) {}
+
+    private static final int[][] DIRS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+
+    private final Level level;
+    private final Long2ObjectOpenHashMap<BlockState> cache = new Long2ObjectOpenHashMap<>();
+
+    private PathFinder(Level level) {
+        this.level = level;
+    }
+
+    private static final class Node implements Comparable<Node> {
+        final BlockPos pos;
+        final double g;
+        final double f;
+        final double h;
+        final @Nullable Node parent;
+
+        Node(BlockPos pos, double g, double h, @Nullable Node parent) {
+            this.pos = pos;
+            this.g = g;
+            this.h = h;
+            this.f = g + h * 1.2; // mildly greedy: faster, near-optimal paths
+            this.parent = parent;
+        }
+
+        @Override
+        public int compareTo(Node o) {
+            return Double.compare(f, o.f);
+        }
+    }
+
+    /**
+     * @param start feet position of the walker
+     * @param goal  accepted end positions (feet)
+     * @param target used for the heuristic
+     */
+    public static Result find(Level level, BlockPos start, Predicate<BlockPos> goal, BlockPos target, int maxNodes) {
+        return new PathFinder(level).run(start, goal, target, maxNodes);
+    }
+
+    private Result run(BlockPos start, Predicate<BlockPos> goal, BlockPos target, int maxNodes) {
+        if (!standable(start) && standable(start.above())) start = start.above();
+        PriorityQueue<Node> open = new PriorityQueue<>();
+        Long2ObjectOpenHashMap<Node> best = new Long2ObjectOpenHashMap<>();
+        Node s = new Node(start, 0, h(start, target), null);
+        open.add(s);
+        best.put(start.asLong(), s);
+        Node closest = s;
+        int expanded = 0;
+        while (!open.isEmpty() && expanded < maxNodes) {
+            Node n = open.poll();
+            if (n != best.get(n.pos.asLong())) continue; // stale entry
+            expanded++;
+            if (goal.test(n.pos)) return new Result(reconstruct(n), true, expanded, null);
+            if (n.h < closest.h) closest = n;
+            for (Move m : neighbours(n.pos)) {
+                double g = n.g + m.cost;
+                Node prev = best.get(m.to.asLong());
+                if (prev != null && prev.g <= g) continue;
+                Node next = new Node(m.to, g, h(m.to, target), n);
+                best.put(m.to.asLong(), next);
+                open.add(next);
+            }
+        }
+        String why = open.isEmpty() ? "no_path" : "search_limit";
+        return new Result(closest == s ? List.of() : reconstruct(closest), false, expanded, why);
+    }
+
+    private record Move(BlockPos to, double cost) {}
+
+    private List<Move> neighbours(BlockPos p) {
+        List<Move> out = new ArrayList<>(12);
+        boolean inWater = isWater(p);
+        for (int[] d : DIRS) {
+            boolean diag = d[0] != 0 && d[1] != 0;
+            BlockPos m = p.offset(d[0], 0, d[1]);
+            if (diag) {
+                // Don't cut corners: both orthogonal neighbours must be open at feet and head height.
+                if (!open2(p.offset(d[0], 0, 0)) || !open2(p.offset(0, 0, d[1]))) continue;
+            }
+            double base = diag ? 1.414 : 1.0;
+            if (standable(m)) {
+                out.add(new Move(m, base + penalty(m)));
+                continue;
+            }
+            // Step up one block (jump): needs headroom above us.
+            if (!diag && passable(p.above(2)) && standable(m.above())) {
+                out.add(new Move(m.above(), base + 1.0 + penalty(m.above())));
+                continue;
+            }
+            // Drop down up to 3 blocks.
+            if (open2(m)) {
+                for (int k = 1; k <= 3; k++) {
+                    BlockPos f = m.below(k);
+                    if (!passable(f)) break;
+                    if (standable(f)) {
+                        out.add(new Move(f, base + 0.5 * k + penalty(f)));
+                        break;
+                    }
+                }
+            }
+        }
+        // Ladders/vines and water: vertical movement.
+        if ((climbable(p) || inWater) && standableOrSwim(p.above()) && passable(p.above(2))) out.add(new Move(p.above(), 1.5));
+        if ((climbable(p.below()) || isWater(p.below())) && passable(p.below())) out.add(new Move(p.below(), 1.2));
+        return out;
+    }
+
+    private static double h(BlockPos a, BlockPos b) {
+        double dx = a.getX() - b.getX(), dy = a.getY() - b.getY(), dz = a.getZ() - b.getZ();
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    private static List<BlockPos> reconstruct(Node n) {
+        List<BlockPos> path = new ArrayList<>();
+        for (Node x = n; x != null; x = x.parent) path.add(x.pos);
+        Collections.reverse(path);
+        return path;
+    }
+
+    // ---- terrain predicates -----------------------------------------------------------------------------------
+
+    private @Nullable BlockState state(BlockPos p) {
+        long k = p.asLong();
+        BlockState s = cache.get(k);
+        if (s == null) {
+            if (!level.isLoaded(p) || p.getY() < level.getMinBuildHeight() || p.getY() >= level.getMaxBuildHeight()) return null;
+            s = level.getBlockState(p);
+            cache.put(k, s);
+        }
+        return s;
+    }
+
+    private boolean hazard(BlockState s) {
+        return s.is(BlockTags.FIRE) || s.is(Blocks.CACTUS) || s.is(Blocks.MAGMA_BLOCK) || s.is(Blocks.SWEET_BERRY_BUSH)
+                || s.is(Blocks.WITHER_ROSE) || s.is(Blocks.POWDER_SNOW) || s.is(BlockTags.CAMPFIRES)
+                || s.getFluidState().is(FluidTags.LAVA);
+    }
+
+    /** Player body can occupy this block. */
+    public boolean passable(BlockPos p) {
+        BlockState s = state(p);
+        if (s == null || hazard(s)) return false;
+        return s.getCollisionShape(level, p).isEmpty();
+    }
+
+    private boolean open2(BlockPos p) {
+        return passable(p) && passable(p.above());
+    }
+
+    private boolean isWater(BlockPos p) {
+        BlockState s = state(p);
+        return s != null && s.getFluidState().is(FluidTags.WATER);
+    }
+
+    private boolean climbable(BlockPos p) {
+        BlockState s = state(p);
+        return s != null && s.is(BlockTags.CLIMBABLE);
+    }
+
+    /** Feet can be here: body fits and there is something to stand on (or water/ladder to hold us). */
+    public boolean standable(BlockPos p) {
+        if (!open2(p)) return false;
+        if (isWater(p) || climbable(p)) return true;
+        BlockState below = state(p.below());
+        if (below == null || hazard(below)) return false;
+        VoxelShape shape = below.getCollisionShape(level, p.below());
+        return !shape.isEmpty() && shape.max(net.minecraft.core.Direction.Axis.Y) <= 1.0;
+    }
+
+    private boolean standableOrSwim(BlockPos p) {
+        return standable(p) || (passable(p) && (isWater(p) || climbable(p)));
+    }
+
+    private double penalty(BlockPos p) {
+        BlockState s = state(p);
+        if (s == null) return 0;
+        if (s.is(Blocks.COBWEB)) return 8;
+        if (isWater(p)) return 1.5;
+        BlockState below = state(p.below());
+        if (below != null && (below.is(Blocks.SOUL_SAND) || below.is(Blocks.HONEY_BLOCK))) return 1;
+        return 0;
+    }
+}
