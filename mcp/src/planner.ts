@@ -1,0 +1,287 @@
+/**
+ * Deterministic crafting-tree planner. LLMs are measurably worse than a solver at recipe planning, so the
+ * agent gets a ready step list instead of having to expand trees itself.
+ *
+ * The planner only needs three data sources, which makes it testable without a game:
+ *  - recipesFor(item): recipes whose result is `item` (shape produced by the mod's `recipes.for`)
+ *  - inventory(): what the player already has
+ *  - tagItems(tag): fallback when an ingredient is given only as a tag
+ */
+
+export interface RecipeIngredient {
+  /** Acceptable item ids for this slot. */
+  items: string[];
+  tag?: string;
+  /** Items consumed by this ingredient slot (default 1). */
+  count?: number;
+}
+
+export interface RecipeView {
+  id: string;
+  type: string;
+  ingredients: RecipeIngredient[];
+  result?: { id: string; count: number } | null;
+  grid?: { w: number; h: number };
+}
+
+export interface PlannerSources {
+  recipesFor(item: string): Promise<RecipeView[]>;
+  inventory(): Promise<{ id: string; count: number }[]>;
+  tagItems(tag: string): Promise<string[]>;
+}
+
+export interface PlanRequest {
+  item: string;
+  count: number;
+  maxDepth: number;
+  preferTypes: string[];
+}
+
+export interface PlanStep {
+  item: string;
+  recipe: string;
+  type: string;
+  /** Where to perform it: inventory (2x2), crafting_table, furnace-like, or the recipe type (a modded machine). */
+  station: string;
+  crafts: number;
+  produces: number;
+  inputs: { item: string; count: number }[];
+}
+
+export interface Plan {
+  target: { item: string; count: number };
+  complete: boolean;
+  steps: PlanStep[];
+  /** Raw materials that must be gathered (no recipe, or depth limit reached). */
+  missing: { item: string; count: number; reason: string }[];
+  from_inventory: { item: string; count: number }[];
+  alternatives: { recipe: string; type: string }[];
+  notes: string[];
+}
+
+const SMELTING_TYPES: Record<string, string> = {
+  "minecraft:smelting": "furnace",
+  "minecraft:blasting": "blast_furnace",
+  "minecraft:smoking": "smoker",
+  "minecraft:campfire_cooking": "campfire",
+  "minecraft:stonecutting": "stonecutter",
+  "minecraft:smithing": "smithing_table",
+};
+
+export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<Plan> {
+  const pool = new Map<string, number>();
+  for (const s of await src.inventory()) pool.set(s.id, (pool.get(s.id) ?? 0) + s.count);
+
+  const recipeCache = new Map<string, RecipeView[]>();
+  const getRecipes = async (item: string) => {
+    let r = recipeCache.get(item);
+    if (!r) {
+      r = (await src.recipesFor(item)).filter((x) => x.result && x.result.id === item && x.ingredients.length > 0);
+      recipeCache.set(item, r);
+    }
+    return r;
+  };
+  const tagCache = new Map<string, string[]>();
+  const resolveOptions = async (ing: RecipeIngredient) => {
+    if (ing.items.length > 0 || !ing.tag) return ing.items;
+    let t = tagCache.get(ing.tag);
+    if (!t) {
+      t = await src.tagItems(ing.tag);
+      tagCache.set(ing.tag, t);
+    }
+    return t;
+  };
+
+  const notes = new Set<string>();
+  const rank = (r: RecipeView) => {
+    const idx = req.preferTypes.indexOf(r.type);
+    return (idx === -1 ? req.preferTypes.length : idx) * 1000 + r.ingredients.length;
+  };
+
+  /** Pick an ingredient option: held > craftable from what we hold > craftable at all > first listed. */
+  const chooseOption = async (options: string[], st: State, already: Map<string, number>) => {
+    let best = options[0]!;
+    let bestScore = Infinity;
+    for (const o of options.slice(0, 8)) {
+      let score: number;
+      if ((st.pool.get(o) ?? 0) + (st.surplus.get(o) ?? 0) > 0 || already.has(o)) score = 0;
+      else {
+        const rs = await getRecipes(o);
+        if (rs.length === 0) score = 3;
+        else {
+          const fromHeld = rs.some((r) => r.ingredients.every((i) => i.items.length === 0 || i.items.some((x) => (st.pool.get(x) ?? 0) > 0)));
+          score = fromHeld ? 1 : 2;
+        }
+      }
+      if (score < bestScore) {
+        bestScore = score;
+        best = o;
+        if (score === 0) break;
+      }
+    }
+    return best;
+  };
+
+  async function need(st: State, item: string, count: number, depth: number, visiting: Set<string>): Promise<void> {
+    if (count <= 0) return;
+    let rest = count - take(st.surplus, item, count);
+    const inv = take(st.pool, item, rest);
+    if (inv > 0) st.fromInv.set(item, (st.fromInv.get(item) ?? 0) + inv);
+    rest -= inv;
+    if (rest <= 0) return;
+
+    const addMissing = (reason: Missing["reason"]) => {
+      const m = st.missing.get(item);
+      st.missing.set(item, { count: (m?.count ?? 0) + rest, reason: m?.reason ?? reason });
+    };
+    if (depth >= req.maxDepth) return addMissing("depth_limit");
+    const all = await getRecipes(item);
+    // Drop recipes that need something we're already in the middle of making (block <-> ingot loops).
+    const candidates = all
+      .filter((r) => !r.ingredients.some((i) => i.items.length > 0 && i.items.every((o) => visiting.has(o) || o === item)))
+      .sort((a, b) => rank(a) - rank(b));
+    if (candidates.length === 0) return addMissing(all.length > 0 ? "cycle" : "no_recipe");
+
+    // Near the root, try the top few recipes and keep the one leaving the least to gather.
+    const tries = depth < TRIAL_DEPTH ? candidates.slice(0, MAX_TRIALS) : candidates.slice(0, 1);
+    let best: State | undefined;
+    let bestCost = Infinity;
+    const base = missingCost(st);
+    for (const recipe of tries) {
+      const trial = tries.length === 1 ? st : cloneState(st);
+      await apply(trial, recipe, item, rest, depth, visiting);
+      const c = cost(trial);
+      if (c < bestCost) {
+        bestCost = c;
+        best = trial;
+      }
+      if (missingCost(trial) === base) break; // nothing new to gather: can't do better
+    }
+    if (best && best !== st) Object.assign(st, best);
+  }
+
+  async function apply(st: State, recipe: RecipeView, item: string, rest: number, depth: number, visiting: Set<string>) {
+    const per = Math.max(1, recipe.result!.count);
+    const crafts = Math.ceil(rest / per);
+    const produced = crafts * per;
+    if (produced > rest) st.surplus.set(item, (st.surplus.get(item) ?? 0) + produced - rest);
+
+    const inputs = new Map<string, number>();
+    for (const ing of recipe.ingredients) {
+      const options = await resolveOptions(ing);
+      if (options.length === 0) continue;
+      const choice = await chooseOption(options, st, inputs);
+      inputs.set(choice, (inputs.get(choice) ?? 0) + (ing.count ?? 1) * crafts);
+    }
+
+    const nextVisiting = new Set(visiting).add(item);
+    for (const [inItem, inCount] of inputs) await need(st, inItem, inCount, depth + 1, nextVisiting);
+
+    let station = SMELTING_TYPES[recipe.type] ?? recipe.type;
+    if (recipe.type === "minecraft:crafting") {
+      const big = recipe.grid ? recipe.grid.w > 2 || recipe.grid.h > 2 : recipe.ingredients.length > 4;
+      station = big ? "crafting_table" : "inventory";
+    }
+    st.steps.push({
+      item,
+      recipe: recipe.id,
+      type: recipe.type,
+      station,
+      crafts,
+      produces: produced,
+      inputs: [...inputs.entries()].map(([i, c]) => ({ item: i, count: c })),
+    });
+  }
+
+  const root: State = { pool, surplus: new Map(), steps: [], missing: new Map(), fromInv: new Map() };
+  await need(root, req.item, req.count, 0, new Set());
+
+  for (const s of root.steps) {
+    if (["furnace", "blast_furnace", "smoker", "campfire"].includes(s.station))
+      notes.add("Smelting/cooking steps also need fuel (not counted).");
+    if (!s.type.startsWith("minecraft:"))
+      notes.add("Steps with a modded `station` run in that mod's machine; check the recipe's `data` for energy/fluids.");
+  }
+  if ([...root.missing.values()].some((m) => m.reason === "cycle"))
+    notes.add("Some items only have recipes that loop back (e.g. ingot<->block); obtain them another way.");
+
+  const alternatives = (await getRecipes(req.item)).map((r) => ({ recipe: r.id, type: r.type }));
+  const chosen = root.steps.at(-1)?.recipe;
+  return {
+    target: { item: req.item, count: req.count },
+    complete: root.missing.size === 0,
+    steps: mergeSteps(root.steps),
+    missing: [...root.missing.entries()].map(([item, v]) => ({ item, ...v })),
+    from_inventory: [...root.fromInv.entries()].map(([item, count]) => ({ item, count })),
+    alternatives: alternatives.filter((a) => a.recipe !== chosen),
+    notes: [...notes],
+  };
+}
+
+const TRIAL_DEPTH = 4;
+const MAX_TRIALS = 3;
+
+interface Missing {
+  count: number;
+  reason: "no_recipe" | "cycle" | "depth_limit";
+}
+
+interface State {
+  pool: Map<string, number>;
+  /** Surplus produced by earlier crafts (e.g. 4 planks from one log when only 2 were needed). */
+  surplus: Map<string, number>;
+  steps: PlanStep[];
+  missing: Map<string, Missing>;
+  fromInv: Map<string, number>;
+}
+
+function cloneState(s: State): State {
+  return {
+    pool: new Map(s.pool),
+    surplus: new Map(s.surplus),
+    steps: s.steps.map((x) => ({ ...x, inputs: x.inputs.map((i) => ({ ...i })) })),
+    missing: new Map([...s.missing].map(([k, v]) => [k, { ...v }])),
+    fromInv: new Map(s.fromInv),
+  };
+}
+
+/** Items still to gather; unresolvable ones (cycles, depth) weigh far more than plain raw materials. */
+function cost(s: State): number {
+  return missingCost(s) + s.steps.length * 0.01;
+}
+
+function missingCost(s: State): number {
+  let c = 0;
+  for (const m of s.missing.values()) c += m.reason === "no_recipe" ? m.count : m.count * 1000;
+  return c;
+}
+
+function take(map: Map<string, number>, item: string, want: number): number {
+  const have = map.get(item) ?? 0;
+  const used = Math.min(have, want);
+  if (used > 0) map.set(item, have - used);
+  return used;
+}
+
+/** Merge repeated steps for the same recipe (an item needed by several branches), keeping first position. */
+function mergeSteps(steps: PlanStep[]): PlanStep[] {
+  const out: PlanStep[] = [];
+  const byRecipe = new Map<string, PlanStep>();
+  for (const s of steps) {
+    const prev = byRecipe.get(s.recipe);
+    if (!prev) {
+      const copy = { ...s, inputs: s.inputs.map((i) => ({ ...i })) };
+      byRecipe.set(s.recipe, copy);
+      out.push(copy);
+      continue;
+    }
+    prev.crafts += s.crafts;
+    prev.produces += s.produces;
+    for (const i of s.inputs) {
+      const p = prev.inputs.find((x) => x.item === i.item);
+      if (p) p.count += i.count;
+      else prev.inputs.push({ ...i });
+    }
+  }
+  return out;
+}

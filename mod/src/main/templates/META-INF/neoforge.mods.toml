@@ -1,0 +1,34 @@
+modLoader="javafml"
+loaderVersion="${loader_version_range}"
+license="${mod_license}"
+issueTrackerURL="https://github.com/TheRealKamisama/allay/issues"
+
+[[mods]]
+modId="${mod_id}"
+version="${mod_version}"
+displayName="${mod_name}"
+displayURL="https://github.com/TheRealKamisama/allay"
+authors="TheRealKamisama"
+# Server and client do not need to match: the mod adds no registry content and only optional payloads.
+displayTest="IGNORE_ALL_VERSION"
+description='''
+Lets AI agents (via the Model Context Protocol) observe and play modded Minecraft through structured data.
+Client-side it works on any server; install it on the server too for privileged reads, bot players and a token-authed bridge.
+'''
+
+[[mixins]]
+config="${mod_id}.mixins.json"
+
+[[dependencies.${mod_id}]]
+    modId="neoforge"
+    type="required"
+    versionRange="[${neo_version},)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId="minecraft"
+    type="required"
+    versionRange="${minecraft_version_range}"
+    ordering="NONE"
+    side="BOTH"

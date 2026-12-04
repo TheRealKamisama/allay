@@ -1,0 +1,27 @@
+# Gradle / Java
+.gradle/
+build/
+!mod/gradle/wrapper/gradle-wrapper.jar
+mod/run/
+mod/runs/
+mod/repo/
+mod/src/generated/**/.cache/
+
+# Node
+node_modules/
+mcp/dist/
+*.tsbuildinfo
+
+# IDEs / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+out/
+bin/
+
+# Local secrets & config — never commit tokens
+allay.config.json
+*-token.txt
+tokens.json
+.env
