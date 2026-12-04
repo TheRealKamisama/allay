@@ -29,6 +29,7 @@ public final class MoveTask implements TaskRunner.Task {
     private int ticks;
     private double bestDist = Double.MAX_VALUE;
     private double lastPartialEnd = Double.MAX_VALUE;
+    private @Nullable String screenAtStart;
 
     public MoveTask(Actor a, Predicate<BlockPos> goal, BlockPos target, boolean sprint) {
         this(a, goal, target, sprint, 40_000);
@@ -58,7 +59,14 @@ public final class MoveTask implements TaskRunner.Task {
     static BlockPos feetTarget(Actor a, BlockPos target) {
         BlockPos t = target;
         for (int i = 0; i < 2 && PathFinder.solidAt(a.level(), t) && !PathFinder.standableAt(a.level(), t); i++) t = t.above();
-        return PathFinder.standableAt(a.level(), t) ? t : target;
+        if (PathFinder.standableAt(a.level(), t)) return t;
+        // A point in the air (the top of a portal, a machine's upper half): stand on the ground below it instead.
+        if (!PathFinder.solidAt(a.level(), target)) {
+            for (BlockPos d = target.below(); d.getY() >= target.getY() - 16 && !PathFinder.solidAt(a.level(), d); d = d.below()) {
+                if (PathFinder.standableAt(a.level(), d)) return d;
+            }
+        }
+        return target;
     }
 
     /** Goal: a spot from which the block at {@code target} is within interaction reach (and not inside it). */
@@ -119,6 +127,14 @@ public final class MoveTask implements TaskRunner.Task {
     public @Nullable Object tick(int tick) {
         ticks = tick;
         Player p = a.player();
+        if (tick <= 1) screenAtStart = a.openScreen();
+        String screen = a.openScreen();
+        if (screen != null && !screen.equals(screenAtStart)) {
+            // Walking into a portal, a trigger block or a mod's prompt opened a GUI: report it rather than "stuck".
+            a.stopMoving();
+            throw RpcException.failed("screen_opened", "stopped: the screen '" + screen + "' opened near "
+                    + p.blockPosition().toShortString() + "; read it with screen_get");
+        }
         if (atGoal()) return done();
         if (path == null) plan();
 

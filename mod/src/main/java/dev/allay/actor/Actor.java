@@ -99,6 +99,11 @@ public interface Actor {
     /** Whether the recipe is unlocked in this player's recipe book (required by {@link #placeRecipe}). */
     boolean knowsRecipe(RecipeHolder<?> recipe);
 
+    /** Title of a GUI screen the actor has open (client only; bots have none), or null. */
+    default @org.jetbrains.annotations.Nullable String openScreen() {
+        return null;
+    }
+
     // ---- chat -----------------------------------------------------------------------------------------------
 
     void chat(String text);

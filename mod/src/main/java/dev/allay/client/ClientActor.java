@@ -196,6 +196,14 @@ public final class ClientActor implements Actor {
     }
 
     @Override
+    public @org.jetbrains.annotations.Nullable String openScreen() {
+        var screen = net.minecraft.client.Minecraft.getInstance().screen;
+        if (screen == null) return null;
+        String t = screen.getTitle().getString();
+        return t.isBlank() ? screen.getClass().getSimpleName() : t;
+    }
+
+    @Override
     public boolean knowsRecipe(RecipeHolder<?> recipe) {
         return player().getRecipeBook().contains(recipe);
     }
