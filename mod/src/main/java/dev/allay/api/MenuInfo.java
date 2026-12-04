@@ -8,7 +8,6 @@ import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.world.inventory.DataSlot;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
@@ -58,6 +57,7 @@ public final class MenuInfo {
         }
         o.add("sections", sections);
 
+        var adapter = dev.allay.adapters.Adapters.forMenu(typeId(menu));
         JsonArray slots = new JsonArray();
         int emptyMachine = 0;
         for (int i = 0; i < menu.slots.size(); i++) {
@@ -73,7 +73,9 @@ public final class MenuInfo {
             so.addProperty("slot", i);
             if (player) so.addProperty("inv_index", s.getContainerSlot());
             String kind = s.getClass().getSimpleName();
-            if (kind.contains("Result") || kind.contains("Output")) so.addProperty("kind", "output");
+            String role = adapter != null && !player ? dev.allay.adapters.Adapters.slotRole(adapter, i) : null;
+            if (role != null) so.addProperty("role", role);
+            else if (kind.contains("Result") || kind.contains("Output")) so.addProperty("kind", "output");
             slots.add(so);
         }
         o.add("slots", slots);
@@ -81,8 +83,17 @@ public final class MenuInfo {
         if (!menu.getCarried().isEmpty()) o.add("carried", Ser.item(menu.getCarried(), false, null));
 
         JsonArray data = new JsonArray();
-        for (DataSlot d : menu.dataSlots) data.add(d.get());
-        if (!data.isEmpty()) {
+        int[] values = new int[menu.dataSlots.size()];
+        for (int i = 0; i < values.length; i++) {
+            values[i] = menu.dataSlots.get(i).get();
+            data.add(values[i]);
+        }
+        if (adapter != null) {
+            o.addProperty("adapter", adapter.id());
+            if (!adapter.notes().isEmpty()) o.addProperty("notes", adapter.notes());
+            JsonObject named = dev.allay.adapters.Adapters.labelData(adapter, values);
+            if (!named.isEmpty()) o.add("values", named);
+        } else if (!data.isEmpty()) {
             o.add("data", data);
             o.addProperty("data_note", "Synced integers of this menu (progress, fuel, energy ...). Meaning is mod-specific; watch how they change.");
         }

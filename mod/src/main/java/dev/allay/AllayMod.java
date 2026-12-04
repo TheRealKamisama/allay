@@ -21,6 +21,7 @@ public final class AllayMod {
         container.registerConfig(ModConfig.Type.COMMON, AllayConfig.COMMON_SPEC);
         NeoForge.EVENT_BUS.register(new ServerEvents());
         modBus.addListener(dev.allay.net.TunnelPayload::register);
+        dev.allay.adapters.Adapters.reload(net.neoforged.fml.loading.FMLPaths.CONFIGDIR.get());
     }
 
     public static String version() {

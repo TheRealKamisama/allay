@@ -13,6 +13,8 @@ public final class Api {
         RecipeApi.register(r);
         ActionApi.register(r);
         MenuApi.register(r);
+        dev.allay.knowledge.KnowledgeApi.register(r);
+        dev.allay.adapters.AdaptersApi.register(r);
     }
 
     /** Methods that need authoritative server data (registered on the server bridge and, for routing, the client). */

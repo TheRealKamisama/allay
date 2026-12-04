@@ -71,8 +71,10 @@ dev.allay
 │                              ServerTunnel (per-player tunnel sessions), ServerRuntime, ServerPlayerActor,
 │                              bot/ (AllayBot, BotConnection, BotPacketListener, BotManager)
 ├─ net/                        TunnelPayload: the optional allaymcp:rpc payload (client <-> server tunnel)
-├─ knowledge/                  guide books (Patchouli, GuideME, ...), quests, JEI-free knowledge index
-├─ adapters/                   MachineAdapter registry: generic capabilities, CC:Tweaked, data-driven
+├─ knowledge/                  KnowledgeIndex: Patchouli/Modonomicon/GuideME/lang/FTB Quests text, built from
+│                              ResourceManagers (client assets + server data) off-thread; knowledge.* methods
+├─ adapters/                   data-driven machine adapters (built-ins in resources/allay_adapters, user files
+│                              in config/allaymcp/adapters) applied by menu.get and world.inspect
 └─ mixin/                      PlayerListMixin (bot listener + respawn); client/: GuiGraphics/Screen/Gui
                                text capture
 ```

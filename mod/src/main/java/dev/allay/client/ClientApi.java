@@ -15,5 +15,12 @@ public final class ClientApi {
             return screen == null ? null : screen.getTitle().getString();
         };
         ScreenApi.register(r);
+        dev.allay.knowledge.KnowledgeApi.clientManagers = () -> {
+            var mc = net.minecraft.client.Minecraft.getInstance();
+            java.util.List<net.minecraft.server.packs.resources.ResourceManager> l = new java.util.ArrayList<>();
+            l.add(mc.getResourceManager());
+            if (mc.getSingleplayerServer() != null) l.add(mc.getSingleplayerServer().getResourceManager());
+            return l;
+        };
     }
 }

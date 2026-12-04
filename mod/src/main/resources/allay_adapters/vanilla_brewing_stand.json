@@ -1,0 +1,9 @@
+{
+  "id": "minecraft:brewing_stand",
+  "blocks": ["minecraft:brewing_stand"],
+  "menus": ["minecraft:brewing_stand"],
+  "slots": {"0": "bottle", "1": "bottle", "2": "bottle", "3": "ingredient", "4": "fuel"},
+  "data": {"0": "brew_ticks_left", "1": "fuel_uses_left"},
+  "nbt": {"brew_ticks_left": "BrewTime", "fuel_uses_left": "Fuel"},
+  "notes": "Bottles in slots 0-2, ingredient in slot 3, blaze powder in slot 4. Brewing takes 400 ticks."
+}

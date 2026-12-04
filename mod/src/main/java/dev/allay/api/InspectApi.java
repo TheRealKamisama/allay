@@ -93,8 +93,18 @@ public final class InspectApi {
         List<String> other = otherCaps(level, pos, state, be);
         if (!other.isEmpty()) o.add("other_capabilities", Json.strings(other));
 
-        if (c.p().bool("nbt", false) && be != null) {
-            CompoundTag tag = be.saveWithFullMetadata(level.registryAccess());
+        var adapter = dev.allay.adapters.Adapters.forBlock(Ser.id(state));
+        CompoundTag tag = be != null && (c.p().bool("nbt", false) || adapter != null) ? be.saveWithFullMetadata(level.registryAccess()) : null;
+        if (adapter != null) {
+            JsonObject a = Json.obj("id", adapter.id());
+            if (!adapter.notes().isEmpty()) a.addProperty("notes", adapter.notes());
+            if (tag != null) {
+                JsonObject fields = dev.allay.adapters.Adapters.nbtFields(adapter, tag);
+                if (!fields.isEmpty()) a.add("values", fields);
+            }
+            o.add("adapter", a);
+        }
+        if (c.p().bool("nbt", false) && tag != null) {
             o.add("nbt", Ser.nbt(tag, c.p().integer("max_nbt_chars", 4000, 200, 20000)));
         }
         return o;

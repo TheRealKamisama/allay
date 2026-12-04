@@ -27,7 +27,8 @@ AI agent ⇄ MCP (stdio) ⇄ allay-mcp ⇄ WebSocket JSON-RPC + token ⇄ Allay 
   * recipe serializers (full modded recipe data)
   * key mappings
   * text captured from any GUI or HUD
-  * guide books (Patchouli, GuideME, ...)
+  * documentation: Patchouli and Modonomicon books, GuideME/AE2 guides, FTB Quests, Ponder and tooltip text,
+    all searchable with `knowledge_search`
 * **Agent helpers.** A deterministic crafting planner, summarised area views, pathfinding, and event
   polling.
 
@@ -59,6 +60,26 @@ and the bridge listens on `127.0.0.1:25581`. To use several bridges, create an `
 
 Point `ALLAY_CONFIG` at it, or keep it in the working directory.
 
+## Machine adapters
+
+`menu_get` and `world_inspect` work on any machine, but a mod's raw numbers ("data[2] = 120") carry no names.
+An adapter is a small JSON file that names them. Allay ships adapters for vanilla furnaces and the brewing
+stand. Put your own in `config/allaymcp/adapters/*.json`, then run `adapters_list` with `reload: true`:
+
+```json
+{
+  "id": "techmod:crusher",
+  "blocks": ["techmod:crusher", "techmod:crusher_mk2"],
+  "menus": ["techmod:crusher"],
+  "slots": {"0": "input", "1": "output"},
+  "data": {"0": "progress", "1": "energy"},
+  "nbt": {"energy_fe": "Energy.stored", "first_input": "Items[0].id"},
+  "notes": "Crushes one ore into two dusts. Needs 20 FE/t."
+}
+```
+
+Patterns may end in `:*` to match a whole namespace. A file may contain one adapter or an array of them.
+
 ## Security & fair play
 
 * Bridges bind to localhost by default and require a bearer token. Scopes are `read`, `act`, `build`,
@@ -82,7 +103,8 @@ Point `ALLAY_CONFIG` at it, or keep it in the working directory.
 - [x] Actions: pathfinding, mining, placing, menus, crafting, keys, virtual screen (client and bots)
 - [x] Bot players on the server bridge
 - [x] Server mode: capability/NBT introspection, client↔server tunnel, admin commands
-- [ ] Universal layer: capability enumeration, guide books/quests, data-driven adapters, CC:Tweaked
+- [x] Universal layer: capability enumeration, guide books/quests, data-driven adapters
+- [ ] CC:Tweaked: read and type into computer terminals
 - [ ] Agent helpers: blueprints, summaries, events
 
 ## License

@@ -58,7 +58,13 @@ public final class ServerGameTests {
                     JsonObject o = result(r);
                     check(o.getAsJsonObject("items").get("stacks").toString().contains("minecraft:raw_iron"), "furnace input");
                     check(o.has("nbt") && o.get("nbt").toString().contains("BurnTime"), "furnace nbt");
+                    JsonObject adapter = o.getAsJsonObject("adapter");
+                    check(adapter != null && adapter.get("id").getAsString().equals("minecraft:furnaces"), "built-in adapter");
+                    check(adapter.getAsJsonObject("values").get("cook_total").getAsInt() == 200, "named nbt field");
                 })
+                .call("adapters.list", new JsonObject(), r -> check(result(r).getAsJsonArray("adapters").size() >= 2, "built-ins loaded"))
+                .call("knowledge.sources", new JsonObject(), r -> check(result(r).has("total"), "knowledge index builds"))
+                .call("knowledge.search", Json.obj("query", "anything"), r -> check(result(r).has("results"), "search answers"))
                 .call("world.containers", Json.obj("center", pos(center), "radius", 8, "item", "copper_ingot"), r -> {
                     JsonObject o = result(r);
                     check(o.get("total").getAsInt() == 1, "only the chest holds copper");
