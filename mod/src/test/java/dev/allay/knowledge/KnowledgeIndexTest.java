@@ -139,4 +139,41 @@ class KnowledgeIndexTest {
         var page = idx.toJson(gen, 0, 10);
         assertEquals(10, page.get("next_offset").getAsInt());
     }
+
+    @Test
+    void readsQuestTextFromLangFiles(@TempDir Path config) throws Exception {
+        Path quests = Files.createDirectories(config.resolve("ftbquests/quests/chapters"));
+        Files.writeString(quests.resolve("welcome.snbt"), """
+                {
+                	id: "061E43DCC3E0E302"
+                	quests: [
+                		{
+                			id: "0017F48E23512C75"
+                			tasks: [{
+                				id: "22"
+                				item: { count: 1, id: "minecraft:oak_log" }
+                				type: "item"
+                			}]
+                		}
+                	]
+                }
+                """);
+        Path lang = Files.createDirectories(config.resolve("ftbquests/quests/lang"));
+        Files.writeString(lang.resolve("en_us.snbt"), """
+                {
+                	chapter.061E43DCC3E0E302.title: "Welcome"
+                	quest.0017F48E23512C75.title: "[{\\"text\\": \\"\\", \\"color\\": \\"#FFFFFF\\"}, {\\"text\\": \\"Punch a Tree\\"}]"
+                	quest.0017F48E23512C75.quest_desc: [
+                		"Every journey starts with wood."
+                		"[\\"Craft a \\", {\\"text\\": \\"Crafting Table\\", \\"color\\": \\"#55FFFF\\"}, \\".\\"]"
+                	]
+                }
+                """);
+        KnowledgeIndex idx = KnowledgeIndex.build(List.of(new FakeResources()), config);
+        var doc = idx.search("punch a tree", "ftbquests", 5).get(0).doc();
+        assertEquals("Quests: Welcome", doc.title());
+        assertTrue(doc.text().contains("# Punch a Tree"), doc.text());
+        assertTrue(doc.text().contains("Every journey starts with wood.\nCraft a Crafting Table."), doc.text());
+        assertTrue(doc.text().contains("[needs item minecraft:oak_log]"), doc.text());
+    }
 }

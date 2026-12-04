@@ -234,9 +234,12 @@ public final class KnowledgeIndex {
         // Newer FTB Quests keep text in lang files keyed by quest id; older versions inline it.
         Map<String, String> lang = new HashMap<>();
         Path langFile = dir.resolve("quests/lang/en_us.snbt");
-        if (Files.isRegularFile(langFile)) {
-            Matcher m = SNBT_STRING.matcher(Files.readString(langFile, StandardCharsets.UTF_8));
-            while (m.find()) lang.put(m.group(1), unescape(m.group(2)));
+        if (Files.isRegularFile(langFile)) readQuestLang(Files.readString(langFile, StandardCharsets.UTF_8), lang);
+        Path langDir = dir.resolve("quests/lang/en_us");
+        if (Files.isDirectory(langDir)) {
+            try (Stream<Path> s = Files.walk(langDir, 3)) {
+                for (Path p : s.filter(x -> x.toString().endsWith(".snbt")).toList()) readQuestLang(Files.readString(p, StandardCharsets.UTF_8), lang);
+            }
         }
         List<Path> files;
         try (Stream<Path> s = Files.walk(dir.resolve("quests"), 3)) {
@@ -280,6 +283,49 @@ public final class KnowledgeIndex {
                 di = snbt.indexOf("description: [", end);
             }
             add("ftbquests:" + f.getFileName(), "ftbquests", "ftbquests", "Quests: " + chapterTitle, MC_FORMAT.matcher(sb.toString()).replaceAll("").replaceAll("&[0-9a-fk-or]", ""));
+        }
+    }
+
+    private static final Pattern SNBT_LIST = Pattern.compile("(?m)^\\s*([a-z_.0-9A-F]+):\\s*\\[(.*?)\\]\\s*$", Pattern.DOTALL);
+
+    /** FTB Quests lang file: key: "text" or key: ["line", "line"]; values may be JSON text components. */
+    static void readQuestLang(String snbt, Map<String, String> out) {
+        Matcher m = SNBT_STRING.matcher(snbt);
+        while (m.find()) out.put(m.group(1), questText(unescape(m.group(2))));
+        Matcher l = SNBT_LIST.matcher(snbt);
+        while (l.find()) {
+            StringBuilder sb = new StringBuilder();
+            Matcher lm = SNBT_LIST_STRING.matcher(l.group(2));
+            while (lm.find()) {
+                String line = questText(unescape(lm.group(1)));
+                if (line.startsWith("{@pagebreak}")) continue;
+                sb.append(line).append('\n');
+            }
+            out.put(l.group(1), sb.toString().strip());
+        }
+    }
+
+    /** Flattens a JSON text component ("[{\"text\": ...}]" or "{...}") to plain text; other strings pass through. */
+    static String questText(String s) {
+        String t = s.strip();
+        if (!(t.startsWith("[") || t.startsWith("{")) || !t.contains("\"text\"")) return s;
+        try {
+            StringBuilder sb = new StringBuilder();
+            flatten(com.google.gson.JsonParser.parseString(t), sb);
+            return sb.toString();
+        } catch (RuntimeException e) {
+            return s;
+        }
+    }
+
+    private static void flatten(com.google.gson.JsonElement e, StringBuilder sb) {
+        if (e.isJsonPrimitive()) sb.append(e.getAsString());
+        else if (e.isJsonArray()) e.getAsJsonArray().forEach(x -> flatten(x, sb));
+        else if (e.isJsonObject()) {
+            var o = e.getAsJsonObject();
+            if (o.has("text")) sb.append(o.get("text").getAsString());
+            if (o.has("translate")) sb.append(Language.getInstance().getOrDefault(o.get("translate").getAsString()));
+            if (o.has("extra")) flatten(o.get("extra"), sb);
         }
     }
 
