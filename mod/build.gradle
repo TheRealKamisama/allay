@@ -78,8 +78,19 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
+// Pure-logic unit tests (bridge, auth, planner) reuse the game's libraries (Gson, Netty) without booting
+// Minecraft. In-world behaviour is covered by GameTests (runGameTestServer) instead.
+sourceSets.test {
+    compileClasspath += sourceSets.main.compileClasspath
+    runtimeClasspath += sourceSets.main.runtimeClasspath
+}
+
 test {
     useJUnitPlatform()
+    testLogging {
+        events "failed"
+        exceptionFormat "full"
+    }
 }
 
 // Expand ${} properties into neoforge.mods.toml.

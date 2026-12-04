@@ -1,0 +1,6 @@
+[05Dec2026 04:38:20.222] [Test worker/INFO] [allaymcp/bridge/]: Allay test bridge listening on ws://127.0.0.1:38389/allay
+[05Dec2026 04:38:20.549] [allaymcp-test-io-3-1/WARN] [allaymcp/bridge/]: Allay test bridge: rejected connection from /127.0.0.1:50792 (bad or missing token)
+[05Dec2026 04:38:20.576] [allaymcp-test-io-3-2/WARN] [allaymcp/bridge/]: Allay test bridge: rejected connection from /127.0.0.1:50804 (bad or missing token)
+[05Dec2026 04:38:20.609] [Test worker/INFO] [allaymcp/bridge/]: Allay test bridge listening on ws://127.0.0.1:42749/allay
+[05Dec2026 04:38:20.639] [allaymcp-test-io-5-1/INFO] [allaymcp/bridge/]: Allay test bridge: 'tester' connected from /127.0.0.1:56626
+[05Dec2026 04:38:20.687] [allaymcp-test-io-5-1/INFO] [allaymcp/bridge/]: Allay test bridge: 'tester' disconnected

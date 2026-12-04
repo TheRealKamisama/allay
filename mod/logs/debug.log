@@ -1,0 +1,63 @@
+[05Dec2026 04:38:20.078] [Test worker/DEBUG] [io.netty.util.internal.logging.InternalLoggerFactory/]: Using SLF4J as the default logging framework
+[05Dec2026 04:38:20.098] [Test worker/DEBUG] [io.netty.util.internal.PlatformDependent0/]: -Dio.netty.noUnsafe: false
+[05Dec2026 04:38:20.098] [Test worker/DEBUG] [io.netty.util.internal.PlatformDependent0/]: Java version: 21
+[05Dec2026 04:38:20.100] [Test worker/DEBUG] [io.netty.util.internal.PlatformDependent0/]: sun.misc.Unsafe.theUnsafe: available
+[05Dec2026 04:38:20.101] [Test worker/DEBUG] [io.netty.util.internal.PlatformDependent0/]: sun.misc.Unsafe.copyMemory: available
+[05Dec2026 04:38:20.102] [Test worker/DEBUG] [io.netty.util.internal.PlatformDependent0/]: sun.misc.Unsafe.storeFence: available
+[05Dec2026 04:38:20.104] [Test worker/DEBUG] [io.netty.util.internal.PlatformDependent0/]: java.nio.Buffer.address: available
+[05Dec2026 04:38:20.106] [Test worker/DEBUG] [io.netty.util.internal.PlatformDependent0/]: java.nio.Bits.unaligned: available, true
+[05Dec2026 04:38:20.109] [Test worker/DEBUG] [io.netty.util.internal.PlatformDependent0/]: java.nio.DirectByteBuffer.<init>(long, {int,long}): unavailable
+[05Dec2026 04:38:20.110] [Test worker/DEBUG] [io.netty.util.internal.PlatformDependent/]: sun.misc.Unsafe: available
+[05Dec2026 04:38:20.111] [Test worker/DEBUG] [io.netty.util.internal.PlatformDependent/]: maxDirectMemory: 536870912 bytes (maybe)
+[05Dec2026 04:38:20.111] [Test worker/DEBUG] [io.netty.util.internal.PlatformDependent/]: -Dio.netty.tmpdir: /tmp (java.io.tmpdir)
+[05Dec2026 04:38:20.112] [Test worker/DEBUG] [io.netty.util.internal.PlatformDependent/]: -Dio.netty.bitMode: 64 (sun.arch.data.model)
+[05Dec2026 04:38:20.113] [Test worker/DEBUG] [io.netty.util.internal.PlatformDependent/]: -Dio.netty.maxDirectMemory: -1 bytes
+[05Dec2026 04:38:20.113] [Test worker/DEBUG] [io.netty.util.internal.PlatformDependent/]: -Dio.netty.uninitializedArrayAllocationThreshold: -1
+[05Dec2026 04:38:20.114] [Test worker/DEBUG] [io.netty.util.internal.CleanerJava9/]: java.nio.ByteBuffer.cleaner(): available
+[05Dec2026 04:38:20.115] [Test worker/DEBUG] [io.netty.util.internal.PlatformDependent/]: -Dio.netty.noPreferDirect: false
+[05Dec2026 04:38:20.122] [Test worker/DEBUG] [io.netty.channel.MultithreadEventLoopGroup/]: -Dio.netty.eventLoopThreads: 16
+[05Dec2026 04:38:20.132] [Test worker/DEBUG] [io.netty.util.concurrent.GlobalEventExecutor/]: -Dio.netty.globalEventExecutor.quietPeriodSeconds: 1
+[05Dec2026 04:38:20.138] [Test worker/DEBUG] [io.netty.util.internal.InternalThreadLocalMap/]: -Dio.netty.threadLocalMap.stringBuilder.initialSize: 1024
+[05Dec2026 04:38:20.139] [Test worker/DEBUG] [io.netty.util.internal.InternalThreadLocalMap/]: -Dio.netty.threadLocalMap.stringBuilder.maxSize: 4096
+[05Dec2026 04:38:20.143] [Test worker/DEBUG] [io.netty.channel.nio.NioEventLoop/]: -Dio.netty.noKeySetOptimization: false
+[05Dec2026 04:38:20.144] [Test worker/DEBUG] [io.netty.channel.nio.NioEventLoop/]: -Dio.netty.selectorAutoRebuildThreshold: 512
+[05Dec2026 04:38:20.149] [Test worker/DEBUG] [io.netty.util.internal.PlatformDependent/]: org.jctools-core.MpscChunkedArrayQueue: available
+[05Dec2026 04:38:20.165] [Test worker/DEBUG] [io.netty.channel.DefaultChannelId/]: -Dio.netty.processId: 648288 (auto-detected)
+[05Dec2026 04:38:20.169] [Test worker/DEBUG] [io.netty.util.NetUtil/]: -Djava.net.preferIPv4Stack: false
+[05Dec2026 04:38:20.170] [Test worker/DEBUG] [io.netty.util.NetUtil/]: -Djava.net.preferIPv6Addresses: false
+[05Dec2026 04:38:20.172] [Test worker/DEBUG] [io.netty.util.NetUtilInitializations/]: Loopback interface: lo (lo, 0:0:0:0:0:0:0:1%lo)
+[05Dec2026 04:38:20.173] [Test worker/DEBUG] [io.netty.util.NetUtil/]: /proc/sys/net/core/somaxconn: 4096
+[05Dec2026 04:38:20.174] [Test worker/DEBUG] [io.netty.channel.DefaultChannelId/]: -Dio.netty.machineId: 14:d4:24:ff:fe:c2:55:a9 (auto-detected)
+[05Dec2026 04:38:20.182] [Test worker/DEBUG] [io.netty.util.ResourceLeakDetector/]: -Dio.netty.leakDetection.level: simple
+[05Dec2026 04:38:20.182] [Test worker/DEBUG] [io.netty.util.ResourceLeakDetector/]: -Dio.netty.leakDetection.targetRecords: 4
+[05Dec2026 04:38:20.201] [Test worker/DEBUG] [io.netty.buffer.PooledByteBufAllocator/]: -Dio.netty.allocator.numHeapArenas: 16
+[05Dec2026 04:38:20.202] [Test worker/DEBUG] [io.netty.buffer.PooledByteBufAllocator/]: -Dio.netty.allocator.numDirectArenas: 16
+[05Dec2026 04:38:20.202] [Test worker/DEBUG] [io.netty.buffer.PooledByteBufAllocator/]: -Dio.netty.allocator.pageSize: 8192
+[05Dec2026 04:38:20.202] [Test worker/DEBUG] [io.netty.buffer.PooledByteBufAllocator/]: -Dio.netty.allocator.maxOrder: 9
+[05Dec2026 04:38:20.202] [Test worker/DEBUG] [io.netty.buffer.PooledByteBufAllocator/]: -Dio.netty.allocator.chunkSize: 4194304
+[05Dec2026 04:38:20.202] [Test worker/DEBUG] [io.netty.buffer.PooledByteBufAllocator/]: -Dio.netty.allocator.smallCacheSize: 256
+[05Dec2026 04:38:20.202] [Test worker/DEBUG] [io.netty.buffer.PooledByteBufAllocator/]: -Dio.netty.allocator.normalCacheSize: 64
+[05Dec2026 04:38:20.202] [Test worker/DEBUG] [io.netty.buffer.PooledByteBufAllocator/]: -Dio.netty.allocator.maxCachedBufferCapacity: 32768
+[05Dec2026 04:38:20.203] [Test worker/DEBUG] [io.netty.buffer.PooledByteBufAllocator/]: -Dio.netty.allocator.cacheTrimInterval: 8192
+[05Dec2026 04:38:20.203] [Test worker/DEBUG] [io.netty.buffer.PooledByteBufAllocator/]: -Dio.netty.allocator.cacheTrimIntervalMillis: 0
+[05Dec2026 04:38:20.203] [Test worker/DEBUG] [io.netty.buffer.PooledByteBufAllocator/]: -Dio.netty.allocator.useCacheForAllThreads: false
+[05Dec2026 04:38:20.203] [Test worker/DEBUG] [io.netty.buffer.PooledByteBufAllocator/]: -Dio.netty.allocator.maxCachedByteBuffersPerChunk: 1023
+[05Dec2026 04:38:20.212] [Test worker/DEBUG] [io.netty.buffer.ByteBufUtil/]: -Dio.netty.allocator.type: pooled
+[05Dec2026 04:38:20.212] [Test worker/DEBUG] [io.netty.buffer.ByteBufUtil/]: -Dio.netty.threadLocalDirectBufferSize: 0
+[05Dec2026 04:38:20.212] [Test worker/DEBUG] [io.netty.buffer.ByteBufUtil/]: -Dio.netty.maxThreadLocalCharBufferSize: 16384
+[05Dec2026 04:38:20.222] [Test worker/INFO] [allaymcp/bridge/]: Allay test bridge listening on ws://127.0.0.1:38389/allay
+[05Dec2026 04:38:20.505] [allaymcp-test-io-3-1/DEBUG] [io.netty.buffer.AbstractByteBuf/]: -Dio.netty.buffer.checkAccessible: true
+[05Dec2026 04:38:20.505] [allaymcp-test-io-3-1/DEBUG] [io.netty.buffer.AbstractByteBuf/]: -Dio.netty.buffer.checkBounds: true
+[05Dec2026 04:38:20.506] [allaymcp-test-io-3-1/DEBUG] [io.netty.util.ResourceLeakDetectorFactory/]: Loaded default ResourceLeakDetector: io.netty.util.ResourceLeakDetector@4e0175e2
+[05Dec2026 04:38:20.533] [allaymcp-test-io-3-1/DEBUG] [io.netty.util.Recycler/]: -Dio.netty.recycler.maxCapacityPerThread: 4096
+[05Dec2026 04:38:20.533] [allaymcp-test-io-3-1/DEBUG] [io.netty.util.Recycler/]: -Dio.netty.recycler.ratio: 8
+[05Dec2026 04:38:20.533] [allaymcp-test-io-3-1/DEBUG] [io.netty.util.Recycler/]: -Dio.netty.recycler.chunkSize: 32
+[05Dec2026 04:38:20.533] [allaymcp-test-io-3-1/DEBUG] [io.netty.util.Recycler/]: -Dio.netty.recycler.blocking: false
+[05Dec2026 04:38:20.534] [allaymcp-test-io-3-1/DEBUG] [io.netty.util.Recycler/]: -Dio.netty.recycler.batchFastThreadLocalOnly: true
+[05Dec2026 04:38:20.549] [allaymcp-test-io-3-1/WARN] [allaymcp/bridge/]: Allay test bridge: rejected connection from /127.0.0.1:50792 (bad or missing token)
+[05Dec2026 04:38:20.576] [allaymcp-test-io-3-2/WARN] [allaymcp/bridge/]: Allay test bridge: rejected connection from /127.0.0.1:50804 (bad or missing token)
+[05Dec2026 04:38:20.609] [Test worker/INFO] [allaymcp/bridge/]: Allay test bridge listening on ws://127.0.0.1:42749/allay
+[05Dec2026 04:38:20.631] [allaymcp-test-io-5-1/DEBUG] [io.netty.handler.codec.http.websocketx.WebSocketServerHandshaker/]: [id: 0xdca6ec0b, L:/127.0.0.1:42749 - R:/127.0.0.1:56626] WebSocket version V13 server handshake
+[05Dec2026 04:38:20.632] [allaymcp-test-io-5-1/DEBUG] [io.netty.handler.codec.http.websocketx.WebSocketServerHandshaker/]: WebSocket version 13 server handshake key: 93CRQk+63m/D8MHwFOehQw==, response: t5ljORUImbvuhaVkde9fdtNX3OI=
+[05Dec2026 04:38:20.639] [allaymcp-test-io-5-1/INFO] [allaymcp/bridge/]: Allay test bridge: 'tester' connected from /127.0.0.1:56626
+[05Dec2026 04:38:20.687] [allaymcp-test-io-5-1/INFO] [allaymcp/bridge/]: Allay test bridge: 'tester' disconnected
