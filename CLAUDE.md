@@ -39,7 +39,10 @@ block on a bridge response; poll inside `helper.succeedWhen`. Test structures ar
 
 Client smoke test without a monitor: `xvfb-run -a ./gradlew runClient` in the background, then drive it with
 `node mcp/scripts/probe.mjs mod/run/config/allaymcp/client-token.txt '[["screen.get",{}]]'`. An agent can click
-through the title screen (`screen.click` on widget indexes) into a new world. GameTest coordinates: relative y=0 is
+through the title screen (`screen.click` on widget indexes) into a new world. The full agent path (MCP server over
+stdio → client bridge → world) is covered by `ALLAY_TOKEN_FILE=mod/run/config/allaymcp/client-token.txt node
+mcp/scripts/e2e-client.mjs` (run `npm run build` first). It creates a world and exercises reads, crafting, placing,
+inspection, blueprints, events and failure reporting. GameTest coordinates: relative y=0 is
 the structure block layer, so the template's floor is y=1 and feet stand at y=2.
 
 Wiring into Claude Code:

@@ -105,7 +105,7 @@ Patterns may end in `:*` to match a whole namespace. A file may contain one adap
 - [x] Server mode: capability/NBT introspection, client↔server tunnel, admin commands
 - [x] Universal layer: capability enumeration, guide books/quests, data-driven adapters
 - [ ] CC:Tweaked: read and type into computer terminals
-- [ ] Agent helpers: blueprints, summaries, events
+- [x] Agent helpers: blueprints with orientation matching, summaries, events, end-to-end MCP test
 
 ## License
 

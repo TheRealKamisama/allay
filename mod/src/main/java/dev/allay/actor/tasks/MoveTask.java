@@ -28,6 +28,7 @@ public final class MoveTask implements TaskRunner.Task {
     private int lastProgress;
     private int ticks;
     private double bestDist = Double.MAX_VALUE;
+    private double lastPartialEnd = Double.MAX_VALUE;
 
     public MoveTask(Actor a, Predicate<BlockPos> goal, BlockPos target, boolean sprint) {
         this(a, goal, target, sprint, 40_000);
@@ -92,6 +93,21 @@ public final class MoveTask implements TaskRunner.Task {
             data.addProperty("nodes_searched", r.expanded());
             throw new RpcException(RpcException.ACTION_FAILED, "no path to " + target.toShortString()
                     + " (" + r.failure() + "); the area may be blocked, unloaded or need mining/bridging", data);
+        }
+        if (!r.complete()) {
+            // Partial path: only keep going while each new plan ends meaningfully closer to the target.
+            BlockPos end = r.path().get(r.path().size() - 1);
+            double endDist = Math.sqrt(end.distSqr(target));
+            if (endDist >= lastPartialEnd - 1.0 || end.equals(p.blockPosition())) {
+                a.stopMoving();
+                JsonObject data = new JsonObject();
+                data.addProperty("reason", "unreachable");
+                data.addProperty("closest_distance", Ser.round(Math.min(endDist, lastPartialEnd)));
+                data.add("closest_pos", Ser.pos(end));
+                throw new RpcException(RpcException.ACTION_FAILED, "cannot get closer than " + Ser.round(Math.min(endDist, lastPartialEnd))
+                        + " blocks to " + target.toShortString() + " by walking; mine a way, build up, or choose another target", data);
+            }
+            lastPartialEnd = endDist;
         }
         path = r.path();
         complete = r.complete();
