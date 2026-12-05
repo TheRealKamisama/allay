@@ -34,7 +34,7 @@ public final class FtbQuestsClientApi {
     private static final String STATUS_HELP = "Status: completed (claimable when rewards are waiting), in_progress, "
             + "available (dependencies done), locked (dependencies not done). In packs with flexible progression a locked "
             + "quest has early_progress=true: its tasks already count, but it is not the next step. Item tasks give 'item', "
-            + "or 'tag'/'filter' when any matching item counts. Quest and task ids are FTB Quests hex ids.";
+            + "or 'tag'/'items'/'filter' when any matching item counts. Quest and task ids are FTB Quests hex ids.";
 
     public static void register(RpcRegistry<Ctx> r) {
         r.register(RpcMethod.<Ctx>builder("quests.chapters")
@@ -272,7 +272,13 @@ public final class FtbQuestsClientApi {
         var item = java.util.regex.Pattern.compile("item\\(([^()]+)\\)").matcher(f);
         if (tag.matches()) to.addProperty("tag", tag.group(1));
         else if (item.matches()) to.addProperty("item", item.group(1));
-        else to.addProperty("filter", f);
+        else if (f.matches("or\\((item\\([^()]+\\))+\\)")) {
+            // "or(item(a)item(b))": any of these items.
+            JsonArray items = new JsonArray();
+            var m = java.util.regex.Pattern.compile("item\\(([^()]+)\\)").matcher(f);
+            while (m.find()) items.add(m.group(1));
+            to.add("items", items);
+        } else to.addProperty("filter", f);
     }
 
     static @Nullable String filterExpression(ItemStack stack) {
