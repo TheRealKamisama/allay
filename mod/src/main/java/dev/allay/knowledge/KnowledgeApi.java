@@ -82,14 +82,36 @@ public final class KnowledgeApi {
                 })));
 
         r.register(RpcMethod.<Ctx>builder("knowledge.sources")
-                .desc("What documentation the modpack has (entries per source), and rebuild=true to re-index after changes.")
-                .params(Schema.object().opt("rebuild", Schema.bool(false), "Rebuild the index"))
+                .desc("What documentation the modpack has: guidebooks and quest files with their entry counts, plus how many "
+                        + "mods contribute item tooltips/lore (lang). detail=true lists every source. rebuild=true re-indexes "
+                        + "after changes.")
+                .params(Schema.object()
+                        .opt("rebuild", Schema.bool(false), "Rebuild the index")
+                        .opt("detail", Schema.bool(false), "Every source with its count (large in big packs)"))
                 .handler(c -> {
                     if (c.p().bool("rebuild", false)) {
                         if (c.isServerSide()) invalidateServer();
                         else invalidateClient();
                     }
-                    return index(c).thenApply(idx -> Json.obj("sources", Json.toTree(idx.sourceCounts()), "total", idx.docs().size()));
+                    boolean detail = c.p().bool("detail", false);
+                    return index(c).thenApply(idx -> Json.obj("sources", Json.toTree(detail ? idx.sourceCounts() : summary(idx.sourceCounts())),
+                            "total", idx.docs().size()));
                 }));
+    }
+
+    /** Books and quests by name; the per-mod lang sources (hundreds in a big pack) folded into one line. */
+    static java.util.Map<String, Object> summary(java.util.Map<String, Integer> counts) {
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
+        int langDocs = 0, langMods = 0;
+        for (var e : counts.entrySet()) {
+            if (e.getKey().startsWith("lang:")) {
+                langDocs += e.getValue();
+                langMods++;
+            } else {
+                out.put(e.getKey(), e.getValue());
+            }
+        }
+        if (langMods > 0) out.put("lang", langDocs + " entries from " + langMods + " mods (detail=true lists them)");
+        return out;
     }
 }
