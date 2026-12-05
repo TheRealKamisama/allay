@@ -69,6 +69,7 @@ public final class MineManyTask implements TaskRunner.Task {
                 mined++;
                 if (r instanceof JsonObject o && o.has("items_left_behind")) leftBehind += o.get("items_left_behind").getAsInt();
                 if (r instanceof JsonObject o && o.has("drops_lost")) dropsLost += o.getAsJsonArray("drops_lost").size();
+                if (r instanceof JsonObject o && o.has("inventory_full")) inventoryFull = true;
                 current = null;
             }
         } catch (RpcException e) {
@@ -101,6 +102,7 @@ public final class MineManyTask implements TaskRunner.Task {
     }
 
     private int dropsLost;
+    private boolean inventoryFull;
 
     private JsonObject result(boolean exhausted) {
         JsonObject o = new JsonObject();
@@ -109,7 +111,10 @@ public final class MineManyTask implements TaskRunner.Task {
         if (exhausted) o.addProperty("note", "no more matching blocks within radius " + radius);
         if (!failures.isEmpty()) o.add("failures", failures);
         if (leftBehind > 0) o.addProperty("note", "some drops were left on the ground (unreachable); check world_entities types ['minecraft:item']");
-        if (dropsLost > 0) {
+        if (inventoryFull) {
+            o.addProperty("inventory_full", true);
+            o.addProperty("note", "the inventory is full: drops were left on the ground (drop or store items, then action_collect_items)");
+        } else if (dropsLost > 0) {
             o.addProperty("drops_lost", dropsLost);
             o.addProperty("note", "some drops sank, fell or drifted out of reach; check world_entities types ['minecraft:item']");
         }

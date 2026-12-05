@@ -160,7 +160,7 @@ public final class MineTask implements TaskRunner.Task {
                 if (r == null) return null;
                 JsonObject o = result(tick);
                 if (r instanceof JsonObject c) {
-                    for (String k : new String[] {"items_left_behind", "drops_lost", "note"}) if (c.has(k)) o.add(k, c.get(k));
+                    for (String k : new String[] {"items_left_behind", "drops_lost", "inventory_full", "note"}) if (c.has(k)) o.add(k, c.get(k));
                 }
                 return o;
             }

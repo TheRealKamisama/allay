@@ -161,9 +161,11 @@ public final class ActionApi {
 
         r.register(act("action.collect_items")
                 .desc("Walk over dropped items near the actor to pick them up.")
-                .params(Schema.object().opt("radius", Schema.number(1, 16, 6), "Radius"))
+                .params(Schema.object().opt("radius", Schema.number(1, 16, 6), "Radius")
+                        .opt("items", Schema.array(Schema.str()), "Only pick up these items (id, #tag or substring)"))
                 .isLong()
-                .handler(c -> start(c, new CollectTask(c.actor(), c.actor().player().position(), c.p().number("radius", 6), 400), 30)));
+                .handler(c -> start(c, new CollectTask(c.actor(), c.actor().player().position(), c.p().number("radius", 6), 400)
+                        .only(c.p().has("items") ? Lookup.items(c.p().strings("items")) : null), 30)));
 
         r.register(act("action.stop")
                 .desc("Stop whatever the actor is doing (cancels the running long action) and release all inputs.")

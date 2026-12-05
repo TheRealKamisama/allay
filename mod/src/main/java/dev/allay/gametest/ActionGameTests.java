@@ -174,7 +174,8 @@ public final class ActionGameTests {
     }
 
     /** Crafting with no room for the result fails (it used to report a craft that never happened) and keeps the items. */
-    @GameTest(template = "floor_8", timeoutTicks = 400)
+    // Own batch: tests in one batch run at once, and the server allows at most 4 bots.
+    @GameTest(template = "floor_8", timeoutTicks = 400, batch = "inventory")
     public static void botCraftWithFullInventoryFails(GameTestHelper helper) {
         String name = "AllayTestFull";
         BlockPos start = helper.absolutePos(new BlockPos(2, 2, 2));

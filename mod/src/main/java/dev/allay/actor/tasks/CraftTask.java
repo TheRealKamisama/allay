@@ -109,7 +109,7 @@ public final class CraftTask implements TaskRunner.Task {
             if (tick > waitUntil + 6) throw RpcException.failed("no_result", "the grid did not produce " + recipe.id());
             return null;
         }
-        if (!fits(p, out.getItem())) {
+        if (!Inv.fits(p, out.getItem())) {
             // A shift-click with no room does nothing, and the ingredients would sit in the grid: put them back.
             for (int i = 1; i <= gw * gh; i++) if (menu.getSlot(i).hasItem()) a.clickSlot(i, 0, ClickType.QUICK_MOVE);
             if (done == 0) throw RpcException.failed("inventory_full", "no room in the inventory for " + Ser.id(out.getItem())
@@ -121,17 +121,6 @@ public final class CraftTask implements TaskRunner.Task {
         step = 0;
         waitUntil = tick + 1;
         return null;
-    }
-
-    /** Whether the main inventory has room for the whole stack (an empty slot or room on a matching stack). */
-    private static boolean fits(Player p, ItemStack stack) {
-        int need = stack.getCount();
-        for (int i = 0; i < 36 && need > 0; i++) {
-            ItemStack s = p.getInventory().getItem(i);
-            if (s.isEmpty()) return true;
-            if (ItemStack.isSameItemSameComponents(s, stack)) need -= s.getMaxStackSize() - s.getCount();
-        }
-        return need <= 0;
     }
 
     /** Places one craft's worth of ingredients. Returns false if something is missing. */

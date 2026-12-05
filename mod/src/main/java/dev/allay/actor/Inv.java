@@ -15,6 +15,17 @@ import net.minecraft.world.level.block.state.BlockState;
 public final class Inv {
     private Inv() {}
 
+    /** Whether the main inventory has room for the whole stack (an empty slot or room on a matching stack). */
+    public static boolean fits(Player p, ItemStack stack) {
+        int need = stack.getCount();
+        for (int i = 0; i < 36 && need > 0; i++) {
+            ItemStack s = p.getInventory().getItem(i);
+            if (s.isEmpty()) return true;
+            if (ItemStack.isSameItemSameComponents(s, stack)) need -= s.getMaxStackSize() - s.getCount();
+        }
+        return need <= 0;
+    }
+
     /** First matching inventory index, hotbar first; -1 if none. */
     public static int find(Player p, Predicate<ItemStack> match) {
         Inventory inv = p.getInventory();

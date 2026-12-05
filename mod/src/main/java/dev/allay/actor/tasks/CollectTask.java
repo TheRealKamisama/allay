@@ -23,6 +23,15 @@ public final class CollectTask implements TaskRunner.Task {
     private final java.util.Set<Integer> unreachable = new java.util.HashSet<>();
 
     private final java.util.Map<Integer, ItemEntity> seen = new java.util.HashMap<>();
+    private final java.util.Set<Integer> noRoom = new java.util.HashSet<>();
+
+    /** Only items matching this are collected (null: all). */
+    private @Nullable java.util.function.Predicate<net.minecraft.world.item.ItemStack> filter;
+
+    public CollectTask only(@Nullable java.util.function.Predicate<net.minecraft.world.item.ItemStack> filter) {
+        this.filter = filter;
+        return this;
+    }
 
     public CollectTask(Actor a, Vec3 center, double radius, int maxTicks) {
         this.a = a;
@@ -41,7 +50,13 @@ public final class CollectTask implements TaskRunner.Task {
         if (start < 0) start = tick;
         if (!a.canMove() || tick - start > maxTicks) return finish();
         List<ItemEntity> items = a.level().getEntitiesOfClass(ItemEntity.class, new AABB(center, center).inflate(radius),
-                e -> e.isAlive() && !unreachable.contains(e.getId()));
+                e -> e.isAlive() && !unreachable.contains(e.getId()) && (filter == null || filter.test(e.getItem())));
+        // Items the inventory cannot take are left alone (walking onto them would pick nothing up).
+        items.removeIf(e -> {
+            if (dev.allay.actor.Inv.fits(a.player(), e.getItem())) return false;
+            noRoom.add(e.getId());
+            return true;
+        });
         for (ItemEntity e : items) seen.putIfAbsent(e.getId(), e);
         if (items.isEmpty()) {
             if (idleSince < 0) idleSince = tick;
@@ -70,7 +85,8 @@ public final class CollectTask implements TaskRunner.Task {
         JsonObject o = new JsonObject();
         o.addProperty("done", true);
         AABB area = new AABB(center, center).inflate(radius);
-        int left = a.level().getEntitiesOfClass(ItemEntity.class, area, ItemEntity::isAlive).size();
+        int left = a.level().getEntitiesOfClass(ItemEntity.class, area,
+                e -> e.isAlive() && (filter == null || filter.test(e.getItem()))).size();
         if (left > 0) {
             o.addProperty("items_left_behind", left);
             o.addProperty("note", "some drops could not be reached (walled in or out of reach); see world_entities");
@@ -82,6 +98,10 @@ public final class CollectTask implements TaskRunner.Task {
                 gone.add(dev.allay.bridge.Json.obj("item", dev.allay.api.Ser.id(e.getItem()), "count", e.getItem().getCount(),
                         "pos", dev.allay.api.Ser.vec(e.position())));
             }
+        }
+        if (!noRoom.isEmpty()) {
+            o.addProperty("inventory_full", true);
+            o.addProperty("note", noRoom.size() + " drop(s) left on the ground: the inventory is full (drop or store items, then action_collect_items)");
         }
         if (!gone.isEmpty()) {
             o.add("drops_lost", gone);
