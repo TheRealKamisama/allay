@@ -66,6 +66,16 @@ public final class MenuApi {
                 .actor()
                 .handler(MenuApi::takeAll));
 
+        r.register(RpcMethod.<Ctx>builder("menu.store")
+                .scope(Scope.ACT)
+                .desc("Shift-click every inventory stack matching 'items' (id, #tag or substring) into the open container "
+                        + "(chest, barrel, machine) in one call. Returns the inventory change and how many stacks did not "
+                        + "fit. Hotbar slots are included.")
+                .params(Schema.object()
+                        .req("items", Schema.array(Schema.str()), "What to store, e.g. ['pebbles', '#c:raw_materials']"))
+                .actor()
+                .handler(MenuApi::store));
+
         r.register(RpcMethod.<Ctx>builder("menu.button")
                 .scope(Scope.ACT)
                 .desc("Press a menu button by id (enchanting table option 0-2, stonecutter recipe index, loom pattern ...). "
@@ -135,6 +145,32 @@ public final class MenuApi {
             if (!menu.getCarried().isEmpty()) a.clickSlot(from, 0, ClickType.PICKUP);
         }
         return MenuInfo.describe(p, false);
+    }
+
+    static Object store(Ctx c) {
+        Actor a = c.actor();
+        Player p = a.player();
+        AbstractContainerMenu menu = p.containerMenu;
+        if (menu == p.inventoryMenu) throw RpcException.failed("no_menu", "no container is open; open one with action_use_block");
+        if (!menu.getCarried().isEmpty()) throw RpcException.failed("cursor_busy", "the cursor holds an item; put it somewhere first (menu_click)");
+        var want = Lookup.items(c.p().strings("items"));
+        var before = dev.allay.actor.Inv.counts(p);
+        int moved = 0, left = 0;
+        for (int i = 0; i < menu.slots.size(); i++) {
+            var slot = menu.getSlot(i);
+            if (!(slot.container instanceof net.minecraft.world.entity.player.Inventory) || !slot.hasItem() || !want.test(slot.getItem())) continue;
+            a.clickSlot(i, 0, ClickType.QUICK_MOVE);
+            if (slot.hasItem() && want.test(slot.getItem())) left++;
+            else moved++;
+        }
+        JsonObject o = new JsonObject();
+        o.addProperty("stacks_stored", moved);
+        if (left > 0) {
+            o.addProperty("stacks_left", left);
+            o.addProperty("note", "the container is full or does not accept these items");
+        }
+        o.add("inventory_change", dev.allay.actor.Inv.diff(before, dev.allay.actor.Inv.counts(p)));
+        return o;
     }
 
     static Object takeAll(Ctx c) {
