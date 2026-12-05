@@ -58,6 +58,9 @@ public final class MineTask implements TaskRunner.Task {
     }
 
     private boolean moved;
+    private int expectedTicks = Integer.MAX_VALUE / 4;
+    private boolean triedBareHand;
+    private boolean treading;
 
     static boolean inReach(Player p, BlockPos pos) {
         return p.canInteractWithBlock(pos, -0.4);
@@ -73,7 +76,9 @@ public final class MineTask implements TaskRunner.Task {
                 if (st.getDestroySpeed(a.level(), pos) < 0) throw RpcException.failed("unbreakable", Ser.id(st) + " is unbreakable");
                 blockId = Ser.id(st);
                 // In reach but in the water: breaking there is 5-25x slower, so look for a dry spot first.
-                if (!inReach(p, pos) || (approach && !moved && p.isInWater())) {
+                // ... and never break the block we stand on when only water or air is under it.
+                boolean onTopOfIt = p.blockPosition().below().equals(pos) && !dev.allay.actor.PathFinder.solidAt(a.level(), pos.below());
+                if (!inReach(p, pos) || (approach && !moved && (p.isInWater() || onTopOfIt))) {
                     if (!approach) throw RpcException.failed("out_of_reach", "block is out of reach; move closer or pass approach=true");
                     if (move == null) move = MoveTask.reach(a, pos);
                     if (move.tick(tick) == null) return null;
@@ -98,7 +103,9 @@ public final class MineTask implements TaskRunner.Task {
                 // Report what is really in hand: an agent may have selected something itself.
                 net.minecraft.world.item.ItemStack held = p.getMainHandItem();
                 if (!tool.startsWith("none")) tool = held.isEmpty() ? "hand" : Ser.id(held);
-                before = Inv.counts(p);
+                if (before.isEmpty()) before = Inv.counts(p);
+                float perTick = st.getDestroyProgress(p, a.level(), pos);
+                expectedTicks = perTick > 0 ? (int) Math.ceil(1 / perTick) : Integer.MAX_VALUE / 4;
                 Vec3 eye = p.getEyePosition();
                 face = Direction.getNearest(eye.x - (pos.getX() + 0.5), eye.y - (pos.getY() + 0.5), eye.z - (pos.getZ() + 0.5));
                 a.lookAt(Vec3.atCenterOf(pos).add(Vec3.atLowerCornerOf(face.getNormal()).scale(0.5)));
@@ -109,9 +116,21 @@ public final class MineTask implements TaskRunner.Task {
             }
             case BREAK -> {
                 a.lookAt(Vec3.atCenterOf(pos).add(Vec3.atLowerCornerOf(face.getNormal()).scale(0.5)));
+                // Mining from the water: tread it, or the player sinks or drifts out of reach mid-break.
+                if (p.isInWater() && !p.onGround()) {
+                    a.move(0, 0, true, false, false);
+                    treading = true;
+                } else if (treading) {
+                    a.stopMoving();
+                    treading = false;
+                }
                 if (!inReach(p, pos)) throw RpcException.failed("out_of_reach", "moved out of reach while mining");
-                if (!a.continueBreaking(pos, face)) return null;
+                if (!a.continueBreaking(pos, face)) {
+                    if (tick - phaseStart > expectedTicks * 2L + 40) stalled(p, tick);
+                    return null;
+                }
                 a.stopBreaking();
+                if (treading) a.stopMoving();
                 if (!collect) return result(tick);
                 phase = Phase.COLLECT;
                 collector = new CollectTask(a, Vec3.atCenterOf(pos), 4.0, 60);
@@ -138,6 +157,27 @@ public final class MineTask implements TaskRunner.Task {
         o.addProperty("ticks", tick);
         o.add("inventory_change", Inv.diff(before, Inv.counts(a.player())));
         return o;
+    }
+
+    /**
+     * Breaking makes no progress although it should. Some modpack items refuse to break other blocks (OceanBlock 2's
+     * Barrel Smasher only smashes barrels), so try once with an empty hand, then give up with a reason.
+     */
+    private void stalled(Player p, int tick) {
+        a.stopBreaking();
+        if (!triedBareHand && toolSpec == null && !p.getMainHandItem().isEmpty()) {
+            for (int i = 0; i < 9; i++) {
+                if (p.getInventory().getItem(i).isEmpty()) {
+                    triedBareHand = true;
+                    a.selectHotbar(i);
+                    phase = Phase.START;
+                    return;
+                }
+            }
+        }
+        throw RpcException.failed("not_breaking", "the block is not breaking after " + (tick - phaseStart) + " ticks (about "
+                + expectedTicks + " expected): the held item (" + Ser.id(p.getMainHandItem()) + ") or a protected area may "
+                + "prevent it; try another item in hand");
     }
 
     @Override
