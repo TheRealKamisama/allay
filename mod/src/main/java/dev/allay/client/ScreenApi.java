@@ -66,12 +66,13 @@ public final class ScreenApi {
         r.register(RpcMethod.<Ctx>builder("screen.click")
                 .scope(Scope.ACT)
                 .need(RpcMethod.Need.CLIENT)
-                .desc("Click in the open screen at GUI coordinates, or on a widget by its index from screen_get. "
+                .desc("Click in the open screen at GUI coordinates, or on a widget by its index (the 'i' field of "
+                        + "screen_get). For list rows click their click_x/click_y. "
                         + "For item slots prefer menu_click (it supports shift-click via type=quick_move).")
                 .params(Schema.object()
                         .opt("x", Schema.number(), "GUI x")
                         .opt("y", Schema.number(), "GUI y")
-                        .opt("widget", Schema.integer(0, 999, 0), "Widget index (instead of x/y)")
+                        .opt("widget", Schema.integer(0, 999, 0), "Widget index: the 'i' from screen_get (instead of x/y)")
                         .opt("button", Schema.integer(0, 2, 0), "0 left, 1 right, 2 middle"))
                 .handler(ScreenApi::click));
 
@@ -113,18 +114,26 @@ public final class ScreenApi {
                 .scope(Scope.ACT)
                 .need(RpcMethod.Need.CLIENT)
                 .desc("Press a key in the open screen: enter, escape, tab, backspace, delete, up, down, left, right, page.up, "
-                        + "home, end, a letter or digit, f1..f12. Optional modifiers.")
+                        + "home, end, a letter or digit, f1..f12. Optional modifiers. With no screen open, escape opens the "
+                        + "pause menu (Save and Quit lives there); for gameplay keys use keys_press.")
                 .params(Schema.object()
                         .req("key", Schema.str(), "Key name, e.g. 'enter' or 'e'")
                         .opt("shift", Schema.bool(false), "Shift held")
                         .opt("ctrl", Schema.bool(false), "Control held")
                         .opt("alt", Schema.bool(false), "Alt held"))
                 .handler(c -> {
-                    Screen s = screen();
                     int code = keyCode(c.p().str("key"));
+                    Minecraft mc = Minecraft.getInstance();
+                    if (mc.screen == null && code == InputConstants.KEY_ESCAPE && mc.level != null) {
+                        mc.pauseGame(false);
+                        return Json.obj("handled", true, "screen", mc.screen == null ? "none" : mc.screen.getTitle().getString());
+                    }
+                    Screen s = screen();
                     boolean shift = c.p().bool("shift", false), ctrl = c.p().bool("ctrl", false), alt = c.p().bool("alt", false);
                     int mods = (shift ? 1 : 0) | (ctrl ? 2 : 0) | (alt ? 4 : 0);
                     boolean[] used = {false};
+                    dev.allay.exec.MainThread.replyEarlyIfBlocked(() -> Json.obj("handled", true, "busy", true,
+                            "note", "the game is busy (loading or connecting); poll allay_status or screen_get until it is done"), mc);
                     // GUIs read modifiers from Screen.hasControlDown() etc., not from the event flags.
                     ForcedModifiers.with(shift, ctrl, alt, () -> {
                         used[0] = s.keyPressed(code, 0, mods);
@@ -266,8 +275,9 @@ public final class ScreenApi {
             Object e = entries.get(r);
             JsonObject ro = new JsonObject();
             ro.addProperty("row", r);
-            String text = e instanceof net.minecraft.client.gui.components.ObjectSelectionList.Entry<?> oe ? oe.getNarration().getString() : "";
-            if (text.isBlank() || text.equals("narrator.select")) text = TextCapture.textIn(list.getRowLeft(), top, list.getRowWidth(), Math.max(8, list.getRowBottom(r) - top));
+            // What is drawn in the row is what a person reads; narration ("Selected: ...") is only the fallback.
+            String text = TextCapture.textIn(list.getRowLeft(), top, list.getRowWidth(), Math.max(8, list.getRowBottom(r) - top));
+            if (text.isBlank() && e instanceof net.minecraft.client.gui.components.ObjectSelectionList.Entry<?> oe) text = narration(oe.getNarration());
             if (!text.isBlank()) ro.addProperty("text", text);
             if (e == selected) ro.addProperty("selected", true);
             ro.addProperty("click_x", list.getRowLeft() + list.getRowWidth() / 2);
@@ -276,6 +286,17 @@ public final class ScreenApi {
         }
         if (entries.size() > out.size()) out.add(Json.obj("note", entries.size() + " rows in total; screen_scroll over the list to see others"));
         return out;
+    }
+
+    /** A row's narration without vanilla's "Selected: %s" wrapper, which is added whether or not the row is selected. */
+    private static String narration(net.minecraft.network.chat.Component c) {
+        if (c.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents tc
+                && tc.getKey().equals("narrator.select") && tc.getArgs().length == 1) {
+            Object arg = tc.getArgs()[0];
+            return arg instanceof net.minecraft.network.chat.Component inner ? inner.getString() : String.valueOf(arg);
+        }
+        String s = c.getString();
+        return s.equals("narrator.select") ? "" : s;
     }
 
     private static String kind(AbstractWidget w) {
@@ -304,6 +325,14 @@ public final class ScreenApi {
             throw RpcException.invalidParams("give widget or x and y");
         }
         int button = c.p().integer("button", 0, 0, 2);
+        final double fx = x, fy = y;
+        dev.allay.exec.MainThread.replyEarlyIfBlocked(() -> {
+            Screen now = Minecraft.getInstance().screen;
+            // Still mid-click: the screen it ends on is unknown, so no screen_changed.
+            return Json.obj("handled", true, "x", fx, "y", fy, "busy", true,
+                    "screen", now == null ? "closed" : now.getTitle().getString(),
+                    "note", "the game is busy (loading or connecting); poll allay_status or screen_get until it is done");
+        }, Minecraft.getInstance());
         boolean handled = s.mouseClicked(x, y, button);
         s.mouseReleased(x, y, button);
         JsonObject o = Json.obj("handled", handled, "x", x, "y", y);
