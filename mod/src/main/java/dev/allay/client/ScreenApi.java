@@ -167,8 +167,7 @@ public final class ScreenApi {
                         throw RpcException.failed("key_inactive", "this binding does not work while a screen is open; close it or use screen_key");
                     }
                     int hold = c.p().integer("ticks", 1, 1, 200), times = c.p().integer("times", 1, 1, 100);
-                    k.setDown(true);
-                    k.clickCount++;
+                    down(k, true);
                     HELD.put(k, new Press(hold, times - 1, hold));
                     return Json.obj("pressed", k.getName(), "times", times, "duration_ticks", hold * (2 * times - 1));
                 }));
@@ -192,6 +191,26 @@ public final class ScreenApi {
 
     private static final Map<KeyMapping, Press> HELD = new ConcurrentHashMap<>();
 
+    /**
+     * Presses or releases a binding. A keyboard key goes through the game's key handler like a real key event, so mods
+     * that listen to raw input see it too (SquatGrow's toggle does); mouse buttons and bindings with a modifier
+     * (Ctrl+K) only set the binding's state.
+     */
+    private static void down(KeyMapping k, boolean pressed) {
+        var key = k.getKey();
+        var mc = Minecraft.getInstance();
+        if (k.getKeyModifier() == net.neoforged.neoforge.client.settings.KeyModifier.NONE && key.getValue() >= 0
+                && key.getType() != com.mojang.blaze3d.platform.InputConstants.Type.MOUSE) {
+            boolean keysym = key.getType() == com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM;
+            mc.keyboardHandler.keyPress(mc.getWindow().getWindow(), keysym ? key.getValue() : -1, keysym ? 0 : key.getValue(),
+                    pressed ? org.lwjgl.glfw.GLFW.GLFW_PRESS : org.lwjgl.glfw.GLFW.GLFW_RELEASE, 0);
+            if (k.isDown() == pressed) return;
+        }
+        // Fallback (and safety net if the key handler ignored the event): set the binding directly.
+        k.setDown(pressed);
+        if (pressed) k.clickCount++;
+    }
+
     /** Client tick: release held key bindings when their time is up, and press repeated ones again. */
     static void tick() {
         for (Iterator<Map.Entry<KeyMapping, Press>> it = HELD.entrySet().iterator(); it.hasNext(); ) {
@@ -199,13 +218,12 @@ public final class ScreenApi {
             Press pr = e.getValue();
             if (--pr.timer > 0) continue;
             if (pr.down) {
-                e.getKey().setDown(false);
+                down(e.getKey(), false);
                 pr.down = false;
                 pr.timer = pr.hold;
                 if (pr.left <= 0) it.remove();
             } else {
-                e.getKey().setDown(true);
-                e.getKey().clickCount++;
+                down(e.getKey(), true);
                 pr.down = true;
                 pr.left--;
                 pr.timer = pr.hold;
