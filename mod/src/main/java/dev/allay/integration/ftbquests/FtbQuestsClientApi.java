@@ -31,8 +31,10 @@ import org.jetbrains.annotations.Nullable;
 public final class FtbQuestsClientApi {
     private FtbQuestsClientApi() {}
 
-    private static final String STATUS_HELP = "Status: completed (and claimable when rewards are waiting), in_progress, "
-            + "available (dependencies done), locked. Quest and task ids are FTB Quests hex ids.";
+    private static final String STATUS_HELP = "Status: completed (claimable when rewards are waiting), in_progress, "
+            + "available (dependencies done), locked (dependencies not done). In packs with flexible progression a locked "
+            + "quest has early_progress=true: its tasks already count, but it is not the next step. Item tasks give 'item', "
+            + "or 'tag'/'filter' when any matching item counts. Quest and task ids are FTB Quests hex ids.";
 
     public static void register(RpcRegistry<Ctx> r) {
         r.register(RpcMethod.<Ctx>builder("quests.chapters")
@@ -61,10 +63,12 @@ public final class FtbQuestsClientApi {
                 .scope(Scope.ACT)
                 .need(RpcMethod.Need.CLIENT)
                 .desc("Claim the unclaimed rewards of a completed quest (or of every completed quest with all=true), "
-                        + "like pressing the reward buttons. Choice rewards that need a selection are skipped and listed.")
+                        + "like pressing the reward buttons. Choice rewards need a pick: quests_get lists their options, "
+                        + "then claim again with id and choice=<option index>. Without one they are skipped and listed.")
                 .params(Schema.object()
                         .opt("id", Schema.str(), "Quest id")
-                        .opt("all", Schema.bool(false), "Claim everything claimable"))
+                        .opt("all", Schema.bool(false), "Claim everything claimable")
+                        .opt("choice", Schema.integer(0, 99, 0), "Option index for the quest's choice reward (needs id)"))
                 .handler(FtbQuestsClientApi::claim));
 
         r.register(RpcMethod.<Ctx>builder("quests.submit")
@@ -129,8 +133,9 @@ public final class FtbQuestsClientApi {
 
     static String status(Object quest, Object team) {
         if ((boolean) call(team, "isCompleted", quest)) return (boolean) call(team, "hasUnclaimedRewards", self(), quest) ? "claimable" : "completed";
-        if (!(boolean) call(team, "canStartTasks", quest)) return "locked";
-        return (boolean) call(team, "isStarted", quest) ? "in_progress" : "available";
+        if ((boolean) call(team, "isStarted", quest)) return "in_progress";
+        // Not canStartTasks: in "flexible" progression every quest can be started, which hides what comes next.
+        return (boolean) call(team, "areDependenciesComplete", quest) ? "available" : "locked";
     }
 
     static JsonObject chapters() {
@@ -198,6 +203,7 @@ public final class FtbQuestsClientApi {
         Component sub = get(q, "getSubtitle");
         if (sub != null && !sub.getString().isBlank()) o.addProperty("subtitle", clean(sub.getString()));
         if ((boolean) call(q, "isOptional")) o.addProperty("optional", true);
+        if (o.get("status").getAsString().equals("locked") && (boolean) call(team, "canStartTasks", q)) o.addProperty("early_progress", true);
         boolean hidden = (boolean) call(q, "hideDetailsUntilStartable") && !(boolean) call(team, "canStartTasks", q);
         JsonArray tasks = new JsonArray();
         for (Object t : (List<?>) get(q, "getTasksAsList")) {
@@ -212,7 +218,7 @@ public final class FtbQuestsClientApi {
             if (progress >= max) to.addProperty("done", true);
             if (typeId.endsWith(":item")) {
                 ItemStack stack = get(t, "getItemStack");
-                if (stack != null && !stack.isEmpty()) to.addProperty("item", BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
+                if (stack != null && !stack.isEmpty()) itemMatch(stack, to);
                 if ((boolean) call(t, "consumesResources")) to.addProperty("consumes_items", true);
             }
             if (typeId.endsWith(":checkmark") || (boolean) call(t, "consumesResources")) to.addProperty("needs_submit", true);
@@ -225,6 +231,11 @@ public final class FtbQuestsClientApi {
             Object type = get(rw, "getType");
             ro.addProperty("type", String.valueOf(call(type, "getTypeId")).replace("ftbquests:", ""));
             if ((boolean) call(team, "isRewardClaimed", me, rw)) ro.addProperty("claimed", true);
+            else if (detail && ro.get("type").getAsString().equals("choice")) {
+                JsonArray opts = new JsonArray();
+                for (Object w : choiceOptions(rw)) opts.add(title(get(w, "getReward")));
+                ro.add("options", opts);
+            }
             rewards.add(ro);
         }
         if (!rewards.isEmpty()) o.add("rewards", rewards);
@@ -243,6 +254,32 @@ public final class FtbQuestsClientApi {
             o.addProperty("chapter", title(get(q, "getChapter")));
         }
         return o;
+    }
+
+    /**
+     * What an item task accepts. FTB Filter System's smart filter stands for a filter expression stored in a data
+     * component ("ftbfiltersystem:item_tag(minecraft:wooden_slabs)"); reporting the filter item's id would be useless.
+     */
+    static void itemMatch(ItemStack stack, JsonObject to) {
+        String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+        String expr = filterExpression(stack);
+        if (expr == null) {
+            to.addProperty("item", id);
+            return;
+        }
+        String f = expr.replace("ftbfiltersystem:", "");
+        var tag = java.util.regex.Pattern.compile("item_tag\\(([^()]+)\\)").matcher(f);
+        var item = java.util.regex.Pattern.compile("item\\(([^()]+)\\)").matcher(f);
+        if (tag.matches()) to.addProperty("tag", tag.group(1));
+        else if (item.matches()) to.addProperty("item", item.group(1));
+        else to.addProperty("filter", f);
+    }
+
+    static @Nullable String filterExpression(ItemStack stack) {
+        var type = BuiltInRegistries.DATA_COMPONENT_TYPE.get(net.minecraft.resources.ResourceLocation.parse("ftbfiltersystem:filter"));
+        if (type == null) return null;
+        Object v = stack.get(type);
+        return v == null || v.toString().isBlank() ? null : v.toString();
     }
 
     /** Finds a quest, task or reward by its hex code (with or without a leading '#'). */
@@ -274,6 +311,8 @@ public final class FtbQuestsClientApi {
             if (!(boolean) call(team, "isCompleted", q)) throw RpcException.failed("not_completed", "the quest is not completed yet");
             quests.add(q);
         }
+        Integer choice = c.p().has("choice") ? c.p().integer("choice") : null;
+        if (choice != null && c.p().optStr("id") == null) throw RpcException.invalidParams("choice needs a quest id");
         JsonArray claimed = new JsonArray();
         JsonArray skipped = new JsonArray();
         for (Object q : quests) {
@@ -281,7 +320,15 @@ public final class FtbQuestsClientApi {
                 if ((boolean) call(team, "isRewardClaimed", me, rw) || (boolean) call(team, "isRewardBlocked", rw)) continue;
                 String type = String.valueOf(call(get(rw, "getType"), "getTypeId"));
                 if (type.endsWith(":choice")) {
-                    skipped.add(title(q) + ": " + title(rw) + " (choice reward: open the quest book to pick)");
+                    List<Object> opts = choiceOptions(rw);
+                    if (choice == null) {
+                        skipped.add(title(q) + ": " + title(rw) + " (choice reward: quests_get lists the options; claim with choice=<index>)");
+                    } else if (choice >= opts.size()) {
+                        throw RpcException.invalidParams("choice " + choice + " is out of range: " + title(rw) + " has " + opts.size() + " options");
+                    } else {
+                        send("dev.ftb.mods.ftbquests.net.ClaimChoiceRewardMessage", new Class<?>[] {long.class, int.class}, id(rw), choice);
+                        claimed.add(title(q) + ": " + title(rw) + " -> " + title(get(opts.get(choice), "getReward")));
+                    }
                     continue;
                 }
                 send("dev.ftb.mods.ftbquests.net.ClaimRewardMessage", new Class<?>[] {long.class, boolean.class}, id(rw), true);
@@ -293,12 +340,24 @@ public final class FtbQuestsClientApi {
         return o;
     }
 
+    /** The options of a choice reward, in the order ClaimChoiceRewardMessage indexes them. */
+    static List<Object> choiceOptions(Object choiceReward) {
+        Object table = call(choiceReward, "getTable");
+        return table == null ? List.of() : new ArrayList<>(get(table, "getWeightedRewards"));
+    }
+
+    /**
+     * Sends an FTB Quests message the way FTB Quests does: through Architectury's NetworkManager. Handing the payload
+     * to NeoForge's PacketDistributor directly fails to encode it and drops the connection.
+     */
     private static void send(String messageClass, Class<?>[] types, Object... args) {
         try {
             Object msg = Reflect.cls(messageClass).getConstructor(types).newInstance(args);
-            net.neoforged.neoforge.network.PacketDistributor.sendToServer((CustomPacketPayload) msg);
+            Reflect.cls("dev.architectury.networking.NetworkManager")
+                    .getMethod("sendToServer", CustomPacketPayload.class)
+                    .invoke(null, msg);
         } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("cannot build " + messageClass + ": " + e, e);
+            throw new IllegalStateException("cannot send " + messageClass + ": " + e, e);
         }
     }
 
