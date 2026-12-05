@@ -32,6 +32,10 @@ public final class CraftTask implements TaskRunner.Task {
     private final Actor a;
     private final RecipeHolder<CraftingRecipe> recipe;
     private final int times;
+    private int fillRetryUntil;
+    private int settleStart;
+    private int stableSince;
+    private Map<String, Integer> lastCounts = Map.of();
     private int done;
     private int step;
     private int waitUntil;
@@ -71,14 +75,27 @@ public final class CraftTask implements TaskRunner.Task {
             throw RpcException.failed("grid_too_small", "this recipe needs a 3x3 crafting table");
         }
         if (tick < waitUntil) return null;
-        if (step == 2) return result(); // after letting the server's inventory updates arrive
+        if (step == 2) {
+            // Let the server's inventory updates arrive: report once the counts stop changing.
+            Map<String, Integer> now = Inv.counts(p);
+            if (!now.equals(lastCounts)) {
+                lastCounts = now;
+                stableSince = tick;
+            }
+            if (tick - stableSince < 3 && tick - settleStart < 20) return null;
+            return result();
+        }
         if (step == 0) {
             if (done == 0) before = Inv.counts(p);
             if (done >= times) return settle(tick);
             if (!fill(p, menu, gw)) {
                 if (done == 0) throw RpcException.failed("missing_ingredients", "not enough ingredients for " + recipe.id());
+                // The client's inventory may lag the last craft by a few ticks: look again before stopping short.
+                if (fillRetryUntil == 0) fillRetryUntil = tick + 6;
+                if (tick < fillRetryUntil) return null;
                 return settle(tick);
             }
+            fillRetryUntil = 0;
             step = 1;
             waitUntil = tick + 2;
             return null;
@@ -143,7 +160,9 @@ public final class CraftTask implements TaskRunner.Task {
 
     private @Nullable Object settle(int tick) {
         step = 2;
-        waitUntil = tick + 3;
+        waitUntil = tick + 2;
+        settleStart = tick;
+        stableSince = tick;
         return null;
     }
 
