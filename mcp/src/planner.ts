@@ -182,7 +182,10 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
       const gather = before;
       addMissing("gather", gather);
       const recipeNeeds = missingCost(best) - base;
-      if (recipeNeeds >= 1000 || recipeNeeds === missingCost(gather) - base) best = gather;
+      // ... or when the recipe needs a modded machine and gathering is cheaper overall (bamboo from essence).
+      const newMachines = moddedStations(best).length > moddedStations(gather).length;
+      if (recipeNeeds >= 1000 || recipeNeeds === missingCost(gather) - base || (newMachines && cost(gather) < cost(best)))
+        best = gather;
     }
     if (best && best !== st) Object.assign(st, best);
   }
