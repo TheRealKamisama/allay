@@ -41,7 +41,7 @@ public final class WorldApi {
                 .handler(WorldApi::info));
 
         r.register(RpcMethod.<Ctx>builder("world.block")
-                .desc("Inspect one block: id, display name, state properties, block entity type, light. With nbt=true "
+                .desc("Inspect one block: id, display name, state properties, block entity type, light, sign text. With nbt=true "
                         + "also the block entity's data (on the client this is only what the server syncs; use "
                         + "world_inspect for authoritative machine contents).")
                 .params(Schema.object()
@@ -133,12 +133,27 @@ public final class WorldApi {
         BlockEntity be = l.getBlockEntity(pos);
         if (be != null) {
             o.addProperty("block_entity", BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(be.getType()).toString());
+            if (be instanceof net.minecraft.world.level.block.entity.SignBlockEntity sign) signText(sign, o);
             if (c.p().bool("nbt", false)) {
                 o.add("nbt", Ser.nbt(be.saveWithoutMetadata(l.registryAccess()), 12_000));
                 o.addProperty("nbt_source", l.isClientSide() ? "client_sync" : "server");
             }
         }
         return o;
+    }
+
+    /** A sign's text, front and back; players write signs, so it is marked untrusted. */
+    static void signText(net.minecraft.world.level.block.entity.SignBlockEntity sign, JsonObject o) {
+        boolean any = false;
+        for (boolean front : new boolean[] {true, false}) {
+            com.google.gson.JsonArray lines = new com.google.gson.JsonArray();
+            for (var line : sign.getText(front).getMessages(false)) lines.add(line.getString());
+            if (lines.asList().stream().allMatch(e -> e.getAsString().isBlank())) continue;
+            o.add(front ? "sign_front" : "sign_back", lines);
+            any = true;
+        }
+        if (any) o.addProperty("untrusted", true);
+        else o.addProperty("sign_blank", true);
     }
 
     static JsonObject find(Ctx c) {

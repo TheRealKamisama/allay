@@ -47,6 +47,9 @@ public final class Lookup {
             String spec = raw.trim().toLowerCase(Locale.ROOT);
             if (spec.startsWith("#")) {
                 TagKey<Block> tag = TagKey.create(Registries.BLOCK, rl(spec.substring(1)));
+                // An unknown tag would silently match nothing, which reads as "there is none around".
+                if (BuiltInRegistries.BLOCK.getTag(tag).isEmpty())
+                    throw RpcException.invalidParams("unknown block tag " + spec + " (registry_search kind=block finds ids)");
                 ps.add(s -> s.is(tag));
             } else if (spec.contains("*") || !spec.contains(":")) {
                 String needle = spec.replace("*", "");
@@ -70,6 +73,8 @@ public final class Lookup {
             String spec = raw.trim().toLowerCase(Locale.ROOT);
             if (spec.startsWith("#")) {
                 TagKey<Item> tag = TagKey.create(Registries.ITEM, rl(spec.substring(1)));
+                if (BuiltInRegistries.ITEM.getTag(tag).isEmpty())
+                    throw RpcException.invalidParams("unknown item tag " + spec + " (registry_tag lists a tag's members)");
                 ps.add(s -> s.is(tag));
             } else if (spec.contains("*") || !spec.contains(":")) {
                 String needle = spec.replace("*", "");
