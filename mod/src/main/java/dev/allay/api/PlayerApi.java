@@ -88,6 +88,15 @@ public final class PlayerApi {
             t.addProperty("face", bh.getDirection().getName());
             o.add("looking_at", t);
         }
+        // A water or lava surface in front of the block (filling a bowl or bucket aims at it, and looking_at ignores it).
+        Vec3 eye = p.getEyePosition();
+        Vec3 end = eye.add(p.getViewVector(1f).scale(p.blockInteractionRange()));
+        HitResult fh = p.level().clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.SOURCE_ONLY, p));
+        if (fh instanceof BlockHitResult fb && fh.getType() == HitResult.Type.BLOCK) {
+            var fluid = p.level().getFluidState(fb.getBlockPos());
+            if (!fluid.isEmpty()) o.add("looking_at_fluid", Json.obj("id", BuiltInRegistries.FLUID.getKey(fluid.getType()).toString(),
+                    "pos", Ser.pos(fb.getBlockPos()), "source", fluid.isSource()));
+        }
         return o;
     }
 
