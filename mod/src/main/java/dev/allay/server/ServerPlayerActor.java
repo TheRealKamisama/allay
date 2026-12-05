@@ -26,7 +26,7 @@ import org.jetbrains.annotations.Nullable;
  */
 public class ServerPlayerActor implements Actor {
     protected ServerPlayer player;
-    private final TaskRunner tasks = new TaskRunner();
+    private final TaskRunner tasks = new TaskRunner(this::playerOrNull);
     private @Nullable BlockPos breaking;
     private float breakProgress;
 
@@ -43,6 +43,10 @@ public class ServerPlayerActor implements Actor {
     @Override
     public String name() {
         return player.getGameProfile().getName();
+    }
+
+    private @Nullable ServerPlayer playerOrNull() {
+        return player;
     }
 
     @Override

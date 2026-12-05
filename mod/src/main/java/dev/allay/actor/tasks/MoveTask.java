@@ -17,7 +17,9 @@ import org.jetbrains.annotations.Nullable;
 /** Walks the actor along an A* path to any position satisfying {@code goal}; repaths when stuck. */
 public final class MoveTask implements TaskRunner.Task {
     private final Actor a;
-    private final Predicate<BlockPos> goal;
+    private Predicate<BlockPos> goal;
+    /** Used when no spot satisfies {@link #goal}: the strict goal is tried first. */
+    private @Nullable Predicate<BlockPos> fallbackGoal;
     private final BlockPos target;
     private final boolean sprint;
     private final int maxNodes;
@@ -76,9 +78,15 @@ public final class MoveTask implements TaskRunner.Task {
         Vec3 c = Vec3.atCenterOf(target);
         // Never stand on the block being mined when it is all that holds us up (a raft deck over water, a bridge).
         boolean unsafeTop = !PathFinder.solidAt(a.level(), target.below());
-        return new MoveTask(a, p -> !p.equals(target) && !p.above().equals(target)
+        Predicate<BlockPos> inReach = p -> !p.equals(target) && !p.above().equals(target)
                 && !(unsafeTop && p.below().equals(target))
-                && new Vec3(p.getX() + 0.5, p.getY() + 1.62, p.getZ() + 0.5).distanceToSqr(c) <= r2, target, false);
+                && new Vec3(p.getX() + 0.5, p.getY() + 1.62, p.getZ() + 0.5).distanceToSqr(c) <= r2;
+        // Prefer a spot with the head out of water: working under water is five times slower (25 when floating) and
+        // the air runs out. Only if there is none, any spot in reach.
+        MoveTask m = new MoveTask(a, p -> inReach.test(p) && !a.level().getFluidState(p.above()).is(net.minecraft.tags.FluidTags.WATER),
+                target, false);
+        m.fallbackGoal = inReach;
+        return m;
     }
 
     @Override
@@ -98,6 +106,11 @@ public final class MoveTask implements TaskRunner.Task {
     private void plan() {
         Player p = a.player();
         PathFinder.Result r = PathFinder.find(a.level(), p.blockPosition(), goal, target, maxNodes);
+        if (!r.complete() && fallbackGoal != null) {
+            goal = fallbackGoal;
+            fallbackGoal = null;
+            r = PathFinder.find(a.level(), p.blockPosition(), goal, target, maxNodes);
+        }
         if (r.path().isEmpty() && !r.complete()) {
             JsonObject data = new JsonObject();
             data.addProperty("reason", r.failure());

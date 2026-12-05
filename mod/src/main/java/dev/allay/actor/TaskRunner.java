@@ -9,6 +9,13 @@ import org.jetbrains.annotations.Nullable;
  * one (an agent changing its mind should not leave a bot walking somewhere).
  */
 public final class TaskRunner {
+    private final java.util.function.Supplier<net.minecraft.world.entity.player.@Nullable Player> player;
+
+    /** @param player the actor's player, for the low-air guard (may return null) */
+    public TaskRunner(java.util.function.Supplier<net.minecraft.world.entity.player.@Nullable Player> player) {
+        this.player = player;
+    }
+
     /** Receives (event type, data) when a task ends, so agents polling events learn about it. */
     private volatile java.util.function.@Nullable BiConsumer<String, com.google.gson.JsonObject> listener;
     private @Nullable Task current;
@@ -56,6 +63,19 @@ public final class TaskRunner {
         }
     }
 
+    /**
+     * Mining or using things with the head under water is slow and the agent is not watching the air bar: stop any
+     * task but a move (which may be the way up) before the player starts drowning.
+     */
+    private void lowAirGuard(Task t) {
+        if (t instanceof dev.allay.actor.tasks.MoveTask) return;
+        var p = player.get();
+        if (p == null || !p.isUnderWater() || p.getAirSupply() > p.getMaxAirSupply() / 4) return;
+        com.google.gson.JsonObject data = dev.allay.bridge.Json.obj("reason", "low_air", "air", p.getAirSupply() + "/" + p.getMaxAirSupply());
+        throw new RpcException(RpcException.ACTION_FAILED, t.name() + " stopped: out of air under water. Move to a spot "
+                + "above the surface (action_move_to), then retry from there; progress: " + t.progress(), data);
+    }
+
     public @Nullable Task current() {
         return current;
     }
@@ -79,6 +99,7 @@ public final class TaskRunner {
             return;
         }
         try {
+            lowAirGuard(t);
             Object result = t.tick(ticks);
             if (result != null) {
                 finish(null);

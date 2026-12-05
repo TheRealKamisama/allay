@@ -27,7 +27,7 @@ import net.minecraft.world.phys.BlockHitResult;
  */
 public final class ClientActor implements Actor {
     public static final ClientActor INSTANCE = new ClientActor();
-    private final TaskRunner tasks = new TaskRunner();
+    private final TaskRunner tasks = new TaskRunner(this::playerOrNull);
     private final AgentInput input = new AgentInput();
 
     private ClientActor() {}
@@ -45,6 +45,10 @@ public final class ClientActor implements Actor {
     @Override
     public String name() {
         return player().getGameProfile().getName();
+    }
+
+    private @org.jetbrains.annotations.Nullable LocalPlayer playerOrNull() {
+        return mc().player;
     }
 
     @Override
