@@ -79,4 +79,50 @@ describe("planCraft", () => {
     expect(plan.steps[0]).toMatchObject({ station: "mekanism:enriching" });
     expect(plan.notes.join(" ")).toMatch(/machine/);
   });
+
+  it("gathers a block instead of crafting it through loops and deep mod chains (seen in OceanBlock 2)", async () => {
+    const pack: RecipeView[] = [
+      // A mod's "uncraft" ranks first (one ingredient) but needs an item made only from the table itself.
+      R("cotas:uncraft_crafting_table", "minecraft:crafting", ["minecraft:crafting_table", 1], [["cotas:crafting_table"]], [1, 1]),
+      R("cotas:crafting_table", "minecraft:crafting", ["cotas:crafting_table", 1], [["minecraft:crafting_table"], ["minecraft:stick"]], [1, 2]),
+      R("minecraft:crafting_table", "minecraft:crafting", ["minecraft:crafting_table", 1], Array(4).fill("minecraft:planks"), [2, 2]),
+      R("fd:cutting/oak_sign", "farmersdelight:cutting", ["minecraft:oak_planks", 1], [["minecraft:oak_sign"]]),
+      R("minecraft:oak_sign", "minecraft:crafting", ["minecraft:oak_sign", 3], [...Array(6).fill(["minecraft:oak_planks"]), ["minecraft:stick"]], [3, 3]),
+      R("minecraft:oak_planks", "minecraft:crafting", ["minecraft:oak_planks", 4], [["minecraft:oak_log"]], [1, 1]),
+      // Chipped: a log from "the log or its chipped variant", which must not count as a way to make the log.
+      R("chipped:log_from_chipped", "minecraft:stonecutting", ["minecraft:oak_log", 1], [["minecraft:oak_log", "chipped:oak_log"]]),
+      R("chipped:chipped_log", "minecraft:stonecutting", ["chipped:oak_log", 1], [["minecraft:oak_log"]]),
+      R("chipped:log_from_flowering", "minecraft:stonecutting", ["minecraft:oak_log", 1], [["chipped:flowering_oak_log"]]),
+      // Logs from Mystical Agriculture essence, whose chain never bottoms out.
+      R("ma:oak_log", "minecraft:crafting", ["minecraft:oak_log", 16], [["ma:wood_essence"]], [1, 1]),
+      R("ma:wood_essence", "minecraft:crafting", ["ma:wood_essence", 1], [["ma:essence_b"]], [1, 1]),
+      R("ma:essence_b", "minecraft:crafting", ["ma:essence_b", 1], [["ma:wood_essence"]], [1, 1]),
+    ];
+    const blocks = new Set(["chipped:flowering_oak_log", "minecraft:oak_log", "minecraft:oak_planks", "minecraft:oak_sign", "minecraft:crafting_table"]);
+    const plan = await planCraft(
+      {
+        recipesFor: async (item: string) => pack.filter((r) => r.result?.id === item),
+        inventory: async () => [],
+        tagItems: async () => ["minecraft:oak_planks"],
+        isBlock: async (item: string) => blocks.has(item),
+      },
+      req("minecraft:crafting_table"),
+    );
+    expect(plan.steps.map((s) => s.recipe)).toEqual(["minecraft:oak_planks", "minecraft:crafting_table"]);
+    expect(plan.missing).toEqual([{ item: "minecraft:oak_log", count: 1, reason: "gather" }]);
+  });
+
+  it("keeps a real craft of a block over gathering the block", async () => {
+    const anvil = R("minecraft:anvil", "minecraft:crafting", ["minecraft:anvil", 1], [["minecraft:iron_block"], ["minecraft:iron_ingot"]], [3, 3]);
+    const plan = await planCraft(
+      {
+        ...sources(),
+        recipesFor: async (item: string) => [...recipes, anvil].filter((r) => r.result?.id === item),
+        isBlock: async (i: string) => i === "minecraft:iron_block",
+      },
+      req("minecraft:anvil"),
+    );
+    expect(plan.steps.map((s) => s.recipe)).toContain("minecraft:iron_block");
+    expect(plan.missing.find((m) => m.item === "minecraft:iron_block")).toBeUndefined();
+  });
 });

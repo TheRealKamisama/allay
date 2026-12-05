@@ -28,6 +28,8 @@ export interface PlannerSources {
   recipesFor(item: string): Promise<RecipeView[]>;
   inventory(): Promise<{ id: string; count: number }[]>;
   tagItems(tag: string): Promise<string[]>;
+  /** Whether the item places a block (so it can usually be found and mined). Optional: without it, nothing is. */
+  isBlock?(item: string): Promise<boolean>;
 }
 
 export interface PlanRequest {
@@ -92,6 +94,17 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
     return t;
   };
 
+  const blockCache = new Map<string, boolean>();
+  const isBlock = async (item: string) => {
+    if (!src.isBlock) return false;
+    let b = blockCache.get(item);
+    if (b === undefined) {
+      b = await src.isBlock(item).catch(() => false);
+      blockCache.set(item, b);
+    }
+    return b;
+  };
+
   const notes = new Set<string>();
   const rank = (r: RecipeView) => {
     const idx = req.preferTypes.indexOf(r.type);
@@ -130,11 +143,13 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
     rest -= inv;
     if (rest <= 0) return;
 
-    const addMissing = (reason: Missing["reason"]) => {
-      const m = st.missing.get(item);
-      st.missing.set(item, { count: (m?.count ?? 0) + rest, reason: m?.reason ?? reason });
+    const addMissing = (reason: Missing["reason"], into: State = st) => {
+      const m = into.missing.get(item);
+      into.missing.set(item, { count: (m?.count ?? 0) + rest, reason: m?.reason ?? reason });
     };
-    if (depth >= req.maxDepth) return addMissing("depth_limit");
+    // A block (a log, sand) can be mined or found: when its recipes only run into loops or depth, gather it.
+    const block = depth > 0 && (await isBlock(item));
+    if (depth >= req.maxDepth) return addMissing(block ? "gather" : "depth_limit");
     const all = await getRecipes(item);
     // Drop recipes that need something we're already in the middle of making (block <-> ingot loops).
     const candidates = all
@@ -147,8 +162,9 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
     let best: State | undefined;
     let bestCost = Infinity;
     const base = missingCost(st);
+    const before = block ? cloneState(st) : undefined;
     for (const recipe of tries) {
-      const trial = tries.length === 1 ? st : cloneState(st);
+      const trial = tries.length === 1 && !block ? st : cloneState(st);
       await apply(trial, recipe, item, rest, depth, visiting);
       const c = cost(trial);
       if (c < bestCost) {
@@ -156,6 +172,15 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
         best = trial;
       }
       if (missingCost(trial) === base) break; // nothing new to gather: can't do better
+    }
+    // A block is gathered instead when every recipe leaves something unresolvable (logs from mystical essence), or
+    // when the recipe only trades it for as much of something else (Chipped's chains of 1:1 log variants). A real
+    // craft that needs more raw material (an iron block from 9 ingots) is kept.
+    if (before && best) {
+      const gather = before;
+      addMissing("gather", gather);
+      const recipeNeeds = missingCost(best) - base;
+      if (recipeNeeds >= 1000 || recipeNeeds === missingCost(gather) - base) best = gather;
     }
     if (best && best !== st) Object.assign(st, best);
   }
@@ -168,8 +193,11 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
 
     const inputs = new Map<string, number>();
     for (const ing of recipe.ingredients) {
-      const options = await resolveOptions(ing);
-      if (options.length === 0) continue;
+      const all = await resolveOptions(ing);
+      if (all.length === 0) continue;
+      // Never the item itself or one we are already making: Chipped's "log from chipped log" lists the log itself.
+      const usable = all.filter((o) => o !== item && !visiting.has(o));
+      const options = usable.length > 0 ? usable : all;
       const choice = await chooseOption(options, st, inputs);
       inputs.set(choice, (inputs.get(choice) ?? 0) + (ing.count ?? 1) * crafts);
     }
@@ -223,7 +251,7 @@ const MAX_TRIALS = 3;
 
 interface Missing {
   count: number;
-  reason: "no_recipe" | "cycle" | "depth_limit";
+  reason: "no_recipe" | "gather" | "cycle" | "depth_limit";
 }
 
 interface State {
@@ -252,7 +280,7 @@ function cost(s: State): number {
 
 function missingCost(s: State): number {
   let c = 0;
-  for (const m of s.missing.values()) c += m.reason === "no_recipe" ? m.count : m.count * 1000;
+  for (const m of s.missing.values()) c += m.reason === "no_recipe" || m.reason === "gather" ? m.count : m.count * 1000;
   return c;
 }
 

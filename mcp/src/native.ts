@@ -112,7 +112,7 @@ export function nativeTools(config: AllayConfig, addConnection: (c: BridgeConnec
       def: {
         name: "craft_plan",
         description:
-          "Plan how to obtain an item: expands recipes recursively (using the game's recipe data, including modded machines) against the player's current inventory and returns a step list, leaf materials still missing, and alternatives. Deterministic: prefer this to planning crafting trees yourself.",
+          "Plan how to obtain an item: expands recipes recursively (using the game's recipe data, including modded machines) against the player's current inventory and returns a step list, leaf materials still missing (reason no_recipe or gather: find or mine them; cycle or depth_limit: no usable recipe), and alternatives. Deterministic: prefer this to planning crafting trees yourself.",
         inputSchema: {
           type: "object",
           properties: {
@@ -143,6 +143,8 @@ export function nativeTools(config: AllayConfig, addConnection: (c: BridgeConnec
             },
             tagItems: async (tag) =>
               ((await c.call("registry.tag", { tag, limit: 64 })) as { items: string[] }).items ?? [],
+            isBlock: async (item) =>
+              Boolean(((await c.call("item.info", { item, tags: false })) as { places_block?: string }).places_block),
           },
           {
             item: String(args.item),
