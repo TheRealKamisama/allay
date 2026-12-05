@@ -20,6 +20,7 @@ import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.ShapedRecipe;
+import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -70,20 +71,23 @@ public final class CraftTask implements TaskRunner.Task {
             throw RpcException.failed("grid_too_small", "this recipe needs a 3x3 crafting table");
         }
         if (tick < waitUntil) return null;
+        if (step == 2) return result(); // after letting the server's inventory updates arrive
         if (step == 0) {
             if (done == 0) before = Inv.counts(p);
-            if (done >= times) return result();
+            if (done >= times) return settle(tick);
             if (!fill(p, menu, gw)) {
                 if (done == 0) throw RpcException.failed("missing_ingredients", "not enough ingredients for " + recipe.id());
-                return result();
+                return settle(tick);
             }
             step = 1;
             waitUntil = tick + 2;
             return null;
         }
-        // step 1: take the result
+        // step 1: take the result, once the client shows the recipe's own output. While ingredients go in one by one
+        // the server sends interim results (two planks of a crafting table make a pressure plate) that arrive late.
         Slot out = menu.getSlot(0);
-        if (out.getItem().isEmpty()) {
+        ItemStack expected = recipe.value().getResultItem(a.level().registryAccess());
+        if (out.getItem().isEmpty() || (!expected.isEmpty() && !ItemStack.isSameItem(out.getItem(), expected))) {
             if (tick > waitUntil + 6) throw RpcException.failed("no_result", "the grid did not produce " + recipe.id());
             return null;
         }
@@ -135,6 +139,12 @@ public final class CraftTask implements TaskRunner.Task {
             if (s.container instanceof Inventory && !s.getItem().isEmpty() && ing.test(s.getItem())) return i;
         }
         return -1;
+    }
+
+    private @Nullable Object settle(int tick) {
+        step = 2;
+        waitUntil = tick + 3;
+        return null;
     }
 
     private JsonObject result() {
