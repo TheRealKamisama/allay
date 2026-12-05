@@ -49,7 +49,10 @@ Play-testing against a real modpack: put the pack's files in an instance folder 
 the repo, run `./gradlew runPackClient -PpackDir=<instance>` (optional `-PpackMemory=8G`) under `xvfb-run`, then
 `ALLAY_TOKEN_FILE=<instance>/config/allaymcp/client-token.txt node mcp/scripts/mcp-shell.mjs` (one MCP session kept
 open on 127.0.0.1:25590) and call tools with `node mcp/scripts/mcp-shell.mjs call <tool> '<json>'`. Write findings
-to `docs/playtests/`.
+to `docs/playtests/`. `runPackClient` is a development launch (`FMLLoader.isProduction()` is false), and some mods turn on
+dev-only content there: FTB Stuff's `dev_test_*` recipes replaced the pack's hammer recipes. Give the instance a KubeJS
+script that removes them (`event.remove({ id: /dev_test/ })`) and suspect the dev launch when the game disagrees with the
+pack's quests.
 
 Wiring into Claude Code:
 `claude mcp add allay -e ALLAY_TOKEN_FILE=<gamedir>/config/allaymcp/client-token.txt -- node <repo>/mcp/dist/index.js`
@@ -128,6 +131,16 @@ dev.allay
 * Handlers never block: a long action returns `actor.tasks().start(task, timeout)` (`ActionApi.start`). One task per
   actor; starting another cancels the first. Tasks compose by ticking sub-tasks (MineTask → MoveTask/CollectTask).
 * Tasks fail with `RpcException.failed(reason, message)`; `reason` is a stable snake_case code agents can branch on.
+* Agent safety in `TaskRunner`/`ClientActor`: every task but a move stops with `low_air` below a quarter of the air; an
+  idle client actor treads water. The MCP server (`mcp/src/alerts.ts`) appends one `ALERT` line about damage, low air
+  or death to the next tool result, so agents that never poll events still notice.
+* Mining judges progress, not time: `Actor.breakProgress()` (client: `MultiPlayerGameModeAccessor`). Modpack items can
+  have zero or negative break speed (OceanBlock 2's Barrel Smasher), so a stalled break switches to a harmless item
+  before failing with `not_breaking`. Drops that sink or drift away are reported as `drops_lost`.
+* Handlers that can run while the game loop is blocked (screen clicks that load a world) register
+  `MainThread.replyEarlyIfBlocked`, which answers `busy: true` instead of timing out.
+* `craft_plan` (`mcp/src/planner.ts`) prefers gathering a block over a recipe chain through a new modded machine, and
+  weighs each modded station like 20 items; plans list the `machines` they need.
 * Bots are real `ServerPlayer`s (`isFakePlayer() == false`) with offline UUIDs and saved player data. NeoForge
   rejects packets on channels that were never negotiated, so `BotPacketListener` drops all outgoing packets.
 

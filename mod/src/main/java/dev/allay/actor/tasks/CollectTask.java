@@ -22,6 +22,8 @@ public final class CollectTask implements TaskRunner.Task {
     private int idleSince = -1;
     private final java.util.Set<Integer> unreachable = new java.util.HashSet<>();
 
+    private final java.util.Map<Integer, ItemEntity> seen = new java.util.HashMap<>();
+
     public CollectTask(Actor a, Vec3 center, double radius, int maxTicks) {
         this.a = a;
         this.center = center;
@@ -40,6 +42,7 @@ public final class CollectTask implements TaskRunner.Task {
         if (!a.canMove() || tick - start > maxTicks) return finish();
         List<ItemEntity> items = a.level().getEntitiesOfClass(ItemEntity.class, new AABB(center, center).inflate(radius),
                 e -> e.isAlive() && !unreachable.contains(e.getId()));
+        for (ItemEntity e : items) seen.putIfAbsent(e.getId(), e);
         if (items.isEmpty()) {
             if (idleSince < 0) idleSince = tick;
             // give freshly broken blocks a moment to drop
@@ -66,10 +69,23 @@ public final class CollectTask implements TaskRunner.Task {
         a.stopMoving();
         JsonObject o = new JsonObject();
         o.addProperty("done", true);
-        int left = a.level().getEntitiesOfClass(ItemEntity.class, new AABB(center, center).inflate(radius), ItemEntity::isAlive).size();
+        AABB area = new AABB(center, center).inflate(radius);
+        int left = a.level().getEntitiesOfClass(ItemEntity.class, area, ItemEntity::isAlive).size();
         if (left > 0) {
             o.addProperty("items_left_behind", left);
             o.addProperty("note", "some drops could not be reached (walled in or out of reach); see world_entities");
+        }
+        // Drops that left the area while we chased them: sinking in water, falling off an edge, carried by a current.
+        com.google.gson.JsonArray gone = new com.google.gson.JsonArray();
+        for (ItemEntity e : seen.values()) {
+            if (e.isAlive() && !area.contains(e.position()) && gone.size() < 5) {
+                gone.add(dev.allay.bridge.Json.obj("item", dev.allay.api.Ser.id(e.getItem()), "count", e.getItem().getCount(),
+                        "pos", dev.allay.api.Ser.vec(e.position())));
+            }
+        }
+        if (!gone.isEmpty()) {
+            o.add("drops_lost", gone);
+            o.addProperty("note", "some drops sank, fell or drifted out of reach (positions in drops_lost)");
         }
         return o;
     }
