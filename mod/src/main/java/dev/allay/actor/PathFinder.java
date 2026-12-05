@@ -173,7 +173,9 @@ public final class PathFinder {
 
     private boolean hazard(BlockState s) {
         return s.is(BlockTags.FIRE) || s.is(Blocks.CACTUS) || s.is(Blocks.MAGMA_BLOCK) || s.is(Blocks.SWEET_BERRY_BUSH)
-                || s.is(Blocks.WITHER_ROSE) || s.is(Blocks.POWDER_SNOW) || s.is(BlockTags.CAMPFIRES)
+                || s.is(Blocks.WITHER_ROSE) || s.is(Blocks.POWDER_SNOW)
+                // Only a lit campfire burns: shipwreck decks (OceanBlock 2) are full of unlit ones.
+                || (s.is(BlockTags.CAMPFIRES) && s.getOptionalValue(net.minecraft.world.level.block.CampfireBlock.LIT).orElse(true))
                 || s.getFluidState().is(FluidTags.LAVA);
     }
 
