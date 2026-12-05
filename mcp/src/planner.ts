@@ -58,6 +58,8 @@ export interface Plan {
   missing: { item: string; count: number; reason: string }[];
   from_inventory: { item: string; count: number }[];
   alternatives: { recipe: string; type: string }[];
+  /** Modded machines the steps run in (each is something to build first). */
+  machines?: string[];
   notes: string[];
 }
 
@@ -233,6 +235,13 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
   if ([...root.missing.values()].some((m) => m.reason === "cycle"))
     notes.add("Some items only have recipes that loop back (e.g. ingot<->block); obtain them another way.");
 
+  const machines = moddedStations(root);
+  if (machines.length > 0)
+    notes.add(
+      `The plan needs ${machines.length} modded machine(s). If an intermediate is a common drop or loot (flint from ` +
+        "gravel, string from cobwebs), gathering it is often far easier: check knowledge_search and item_info.",
+    );
+
   const alternatives = (await getRecipes(req.item)).map((r) => ({ recipe: r.id, type: r.type }));
   const chosen = root.steps.at(-1)?.recipe;
   return {
@@ -242,6 +251,7 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
     missing: [...root.missing.entries()].map(([item, v]) => ({ item, ...v })),
     from_inventory: [...root.fromInv.entries()].map(([item, count]) => ({ item, count })),
     alternatives: alternatives.filter((a) => a.recipe !== chosen),
+    ...(machines.length > 0 ? { machines } : {}),
     notes: [...notes],
   };
 }
@@ -273,9 +283,18 @@ function cloneState(s: State): State {
   };
 }
 
-/** Items still to gather; unresolvable ones (cycles, depth) weigh far more than plain raw materials. */
+const VANILLA_STATIONS = new Set(["inventory", "crafting_table", "furnace", "blast_furnace", "smoker", "campfire", "stonecutter", "smithing_table"]);
+
+function moddedStations(s: State): string[] {
+  return [...new Set(s.steps.map((x) => x.station).filter((x) => !VANILLA_STATIONS.has(x)))];
+}
+
+/**
+ * Items still to gather; unresolvable ones (cycles, depth) weigh far more than plain raw materials, and each modded
+ * machine needed counts like gathering 20 items (it has to be built first).
+ */
 function cost(s: State): number {
-  return missingCost(s) + s.steps.length * 0.01;
+  return missingCost(s) + moddedStations(s).length * 20 + s.steps.length * 0.01;
 }
 
 function missingCost(s: State): number {
