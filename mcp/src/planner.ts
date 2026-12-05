@@ -149,21 +149,26 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
       const m = into.missing.get(item);
       into.missing.set(item, { count: (m?.count ?? 0) + rest, reason: m?.reason ?? reason });
     };
-    // A block (a log, sand) can be mined or found: when its recipes only run into loops or depth, gather it.
-    const block = depth > 0 && (await isBlock(item));
-    if (depth >= req.maxDepth) return addMissing(block ? "gather" : "depth_limit");
     const all = await getRecipes(item);
+    // A block (a log, sand) can be mined or found: when its recipes only run into loops or depth, gather it. Not a
+    // storage block of what we are making (a cast iron block while making cast iron ingots): nobody finds those.
+    const storage = all.some((r) => r.ingredients.length > 0 && r.ingredients.every((i) => i.items.some((o) => visiting.has(o))));
+    const block = depth > 0 && !storage && (await isBlock(item));
+    if (depth >= req.maxDepth) return addMissing(block ? "gather" : "depth_limit");
     // Drop recipes that need something we're already in the middle of making (block <-> ingot loops).
     const candidates = all
       .filter((r) => !r.ingredients.some((i) => i.items.length > 0 && i.items.every((o) => visiting.has(o) || o === item)))
       .sort((a, b) => rank(a) - rank(b));
     if (candidates.length === 0) return addMissing(all.length > 0 ? "cycle" : "no_recipe");
 
-    // Near the root, try the top few recipes and keep the one leaving the least to gather.
-    const tries = depth < TRIAL_DEPTH ? candidates.slice(0, MAX_TRIALS) : candidates.slice(0, 1);
+    // Near the root, try the top few recipes and keep the cheapest; more of them closest to the root. Packs add
+    // one-ingredient conversions from other mods' items that rank first but lead nowhere (cast iron from Nautec's cast
+    // iron, iron ingots from essences), while the real route is further down (a campfire recipe; 9 nuggets).
+    const tries = depth < TRIAL_DEPTH ? candidates.slice(0, TRIALS_AT[depth] ?? MAX_TRIALS) : candidates.slice(0, 1);
     let best: State | undefined;
     let bestCost = Infinity;
     const base = missingCost(st);
+    const baseCount = missingCount(st);
     const before = block ? cloneState(st) : undefined;
     for (const recipe of tries) {
       const trial = tries.length === 1 && !block ? st : cloneState(st);
@@ -181,10 +186,11 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
     if (before && best) {
       const gather = before;
       addMissing("gather", gather);
-      const recipeNeeds = missingCost(best) - base;
+      // Counted in items, not weighted: "as much of something else" is about quantities.
+      const recipeNeeds = missingCount(best) - baseCount;
       // ... or when the recipe needs a modded machine and gathering is cheaper overall (bamboo from essence).
       const newMachines = moddedStations(best).length > moddedStations(gather).length;
-      if (recipeNeeds >= 1000 || recipeNeeds === missingCost(gather) - base || (newMachines && cost(gather) < cost(best)))
+      if (recipeNeeds >= 1000 || recipeNeeds === missingCount(gather) - baseCount || (newMachines && cost(gather) < cost(best)))
         best = gather;
     }
     if (best && best !== st) Object.assign(st, best);
@@ -226,7 +232,7 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
     });
   }
 
-  const root: State = { pool, surplus: new Map(), steps: [], missing: new Map(), fromInv: new Map() };
+  const root: State = { pool, surplus: new Map(), steps: [], missing: new Map(), fromInv: new Map(), owned: new Set(pool.keys()) };
   await need(root, req.item, req.count, 0, new Set());
 
   for (const s of root.steps) {
@@ -261,6 +267,7 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
 
 const TRIAL_DEPTH = 4;
 const MAX_TRIALS = 3;
+const TRIALS_AT = [8, 6];
 
 interface Missing {
   count: number;
@@ -274,6 +281,8 @@ interface State {
   steps: PlanStep[];
   missing: Map<string, Missing>;
   fromInv: Map<string, number>;
+  /** Items the player had at the start: proven obtainable, so missing more of them weighs less. Shared, never changed. */
+  owned: Set<string>;
 }
 
 function cloneState(s: State): State {
@@ -283,6 +292,7 @@ function cloneState(s: State): State {
     steps: s.steps.map((x) => ({ ...x, inputs: x.inputs.map((i) => ({ ...i })) })),
     missing: new Map([...s.missing].map(([k, v]) => [k, { ...v }])),
     fromInv: new Map(s.fromInv),
+    owned: s.owned,
   };
 }
 
@@ -300,9 +310,26 @@ function cost(s: State): number {
   return missingCost(s) + moddedStations(s).length * 20 + s.steps.length * 0.01;
 }
 
+/** Items left to obtain, unweighted (loops and depth limits still count 1000 each). */
+function missingCount(s: State): number {
+  let c = 0;
+  for (const m of s.missing.values()) c += m.reason === "cycle" || m.reason === "depth_limit" ? m.count * 1000 : m.count;
+  return c;
+}
+
+/**
+ * What is left to obtain, weighted. An item the player already holds is clearly obtainable (0.1 each: six more iron
+ * chunks beat one iron ore the pack may not have); a block can be mined (1); an item with no recipe that the player
+ * has never had may have no source at all in this pack (10), so a chain through held iron chunks beats a one-step
+ * conversion from another mod's ingot. Loops and depth limits mean the plan is unfinished (1000).
+ */
 function missingCost(s: State): number {
   let c = 0;
-  for (const m of s.missing.values()) c += m.reason === "no_recipe" || m.reason === "gather" ? m.count : m.count * 1000;
+  for (const [item, m] of s.missing) {
+    if (m.reason === "cycle" || m.reason === "depth_limit") c += m.count * 1000;
+    else if (s.owned.has(item)) c += m.count * 0.1;
+    else c += m.reason === "gather" ? m.count : m.count * 10;
+  }
   return c;
 }
 

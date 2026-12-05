@@ -112,6 +112,47 @@ describe("planCraft", () => {
     expect(plan.missing).toEqual([{ item: "minecraft:oak_log", count: 1, reason: "gather" }]);
   });
 
+  it("finds the campfire route to cast iron through the iron chunks the player holds (seen in OceanBlock 2)", async () => {
+    const N = (n: number, item: string) => Array(n).fill([item]);
+    const pack: RecipeView[] = [
+      // Ranked first, all dead ends: another mod's ingot, the storage block, nuggets made from the ingot.
+      R("ftb:cast_iron_convertion", "minecraft:crafting", ["ftbstuff:cast_iron_ingot", 1], [["nautec:cast_iron_ingot"]], [1, 1]),
+      R("ftbstuff:cast_iron_ingot_from_block", "minecraft:crafting", ["ftbstuff:cast_iron_ingot", 9], [["ftbstuff:cast_iron_block"]], [1, 1]),
+      R("ftbstuff:cast_iron_block", "minecraft:crafting", ["ftbstuff:cast_iron_block", 1], N(9, "ftbstuff:cast_iron_ingot"), [3, 3]),
+      R("ftbstuff:cast_iron_ingot_from_nugget", "minecraft:crafting", ["ftbstuff:cast_iron_ingot", 1], N(9, "ftbstuff:cast_iron_nugget"), [3, 3]),
+      R("ftbstuff:cast_iron_nugget", "minecraft:crafting", ["ftbstuff:cast_iron_nugget", 9], [["ftbstuff:cast_iron_ingot"]], [1, 1]),
+      R("ftb:smelting/cast_iron_ingot", "minecraft:smelting", ["ftbstuff:cast_iron_ingot", 1], [["mekanism:enriched_iron"]]),
+      R("enderio:alloy/cast_iron_ingot", "enderio:alloy_smelting", ["ftbstuff:cast_iron_ingot", 1], [["mekanism:enriched_iron"]]),
+      R("ftbstuff:cast_iron_ingot_from_campfire", "minecraft:campfire_cooking", ["ftbstuff:cast_iron_ingot", 1], [["minecraft:iron_ingot"]]),
+      // Iron ingots: one-ingredient conversions first, then ore (absent from this pack), then nuggets from chunks.
+      R("minecraft:iron_ingot_from_iron_block", "minecraft:crafting", ["minecraft:iron_ingot", 9], [["minecraft:iron_block"]], [1, 1]),
+      R("minecraft:iron_block", "minecraft:crafting", ["minecraft:iron_block", 1], N(9, "minecraft:iron_ingot"), [3, 3]),
+      R("ma:iron_ingot", "minecraft:crafting", ["minecraft:iron_ingot", 4], N(8, "ma:iron_essence"), [3, 3]),
+      R("ma:iron_essence", "minecraft:crafting", ["ma:iron_essence", 1], [["ma:iron_seeds"]], [1, 1]),
+      R("ma:iron_seeds", "minecraft:crafting", ["ma:iron_seeds", 1], [["ma:iron_essence"]], [1, 1]),
+      R("hn:iron_ingot", "minecraft:crafting", ["minecraft:iron_ingot", 1], [["hn:prediction"]], [1, 1]),
+      R("kjs:iron_ingot", "minecraft:smelting", ["minecraft:iron_ingot", 1], [["minecraft:iron_ore"]]),
+      R("minecraft:iron_ingot_from_nuggets", "minecraft:crafting", ["minecraft:iron_ingot", 1], N(9, "minecraft:iron_nugget"), [3, 3]),
+      R("ftb:smelting/nugget/iron", "minecraft:smelting", ["minecraft:iron_nugget", 1], [["ftbmaterials:iron_chunk"]]),
+    ];
+    const blocks = new Set(["ftbstuff:cast_iron_block", "minecraft:iron_block", "minecraft:iron_ore"]);
+    const plan = await planCraft(
+      {
+        recipesFor: async (item: string) => pack.filter((r) => r.result?.id === item),
+        inventory: async () => [{ id: "ftbmaterials:iron_chunk", count: 3 }],
+        tagItems: async () => [],
+        isBlock: async (item: string) => blocks.has(item),
+      },
+      req("ftbstuff:cast_iron_ingot"),
+    );
+    expect(plan.steps.map((s) => s.recipe)).toEqual([
+      "ftb:smelting/nugget/iron",
+      "minecraft:iron_ingot_from_nuggets",
+      "ftbstuff:cast_iron_ingot_from_campfire",
+    ]);
+    expect(plan.missing).toEqual([{ item: "ftbmaterials:iron_chunk", count: 6, reason: "no_recipe" }]);
+  });
+
   it("keeps a real craft of a block over gathering the block", async () => {
     const anvil = R("minecraft:anvil", "minecraft:crafting", ["minecraft:anvil", 1], [["minecraft:iron_block"], ["minecraft:iron_ingot"]], [3, 3]);
     const plan = await planCraft(
