@@ -5,5 +5,5 @@
   "slots": {"0": "input", "1": "fuel", "2": "output"},
   "data": {"0": "fuel_ticks_left", "1": "fuel_ticks_total", "2": "cook_progress", "3": "cook_total"},
   "nbt": {"fuel_ticks_left": "BurnTime", "cook_progress": "CookTime", "cook_total": "CookTimeTotal"},
-  "notes": "Input in slot 0, fuel in slot 1, results collect in slot 2. cook_progress counts up to cook_total (200 ticks for a furnace, 100 for blast furnace and smoker)."
+  "notes": "Input in slot 0, fuel in slot 1, results collect in slot 2. cook_progress counts up to cook_total (200 ticks for a furnace, 100 for blast furnace and smoker). Shift-clicking (menu_store, menu_transfer without to) sends anything that has a smelting recipe to the input slot only, even fuel: when a pack smelts charcoal or coal into something, move fuel with menu_transfer to slot 1."
 }
