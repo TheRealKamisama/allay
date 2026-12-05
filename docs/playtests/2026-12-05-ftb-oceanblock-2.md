@@ -68,3 +68,60 @@ Screenshots (for people, taken from the virtual display) are in the local play-t
 2. Continue the questline: slabs and crafting table → flint from crates → water strainer → pebbles → saplings and dirt
    → furnace and charcoal → wooden sluice. This needs `action_use_block` on modded blocks and `menu_*` on their
    GUIs.
+
+## Session 2: verifying the fixes and progressing
+
+Same instance and world, client relaunched with the fixes from session 1. Screenshots `04-*` onward.
+
+| # | Problem | Fix | Verified |
+|---|---|---|---|
+| 11 | Every quest showed `available`: the pack uses FTB Quests' `flexible` progression, where `canStartTasks` is true for all quests, so the next step was buried among 59 | Status follows `areDependenciesComplete`; locked quests whose tasks already count get `early_progress: true`. Getting Started now shows 2 open quests instead of 59 | In game |
+| 12 | Item tasks that accept "any wooden slab" reported `ftbfiltersystem:smart_filter` | The FTB Filter System expression is read from the item's `ftbfiltersystem:filter` component and reported as `tag` / `item` / `filter` | In game (`tag: minecraft:wooden_slabs`) |
+| 13 | **`quests_submit` dropped the connection** ("Failed to encode packet"): FTB's messages must go through Architectury's NetworkManager, not NeoForge's PacketDistributor | Sent through `dev.architectury.networking.NetworkManager.sendToServer` by reflection | In game (submit, claim) |
+| 14 | List rows used narration text: every world row read "Selected: Selected Allay, ..." whether selected or not | Rows use the text drawn in the row; narration (unwrapped from "Selected: %s") is the fallback | In game |
+| 15 | Clicking Play timed out after 30 s while the world loaded (open item from session 1) | A handler can register an early reply: if the game loop runs inside it (nested ticks, or the game's queued tasks during a blocking wait) the request is answered at once with `busy: true` and the screen it is on. First version queued the check with `Minecraft.execute`, which runs inline on the game thread, so every click answered early; now `Minecraft.tell` | In game (4.6 s instead of a 30 s timeout) + unit tests |
+| 16 | No way to open the pause menu (Escape is not a key mapping, and `screen_key` needed an open screen) | `screen_key` escape with no screen open pauses the game | In game (Save and Quit) |
+| 17 | `knowledge_sources` was 6 KB | Books and quest files by name, lang folded into one line; `detail=true` for everything | Compiled |
+| 18 | `screen_get` calls a widget's index `i`, `screen_click` wants `widget`: the first click used `index` | Descriptions say so (the strict parameter check caught it at once, with the valid names) | n/a |
+| 19 | Choice rewards (pick one of four rations) could not be claimed, so the quest stayed `claimable` forever | `quests_get` lists the options, `quests_claim` takes `choice` | In game |
+| 20 | Sign text was only reachable as raw NBT JSON | `world_block` shows `sign_front` / `sign_back` (untrusted) | Compiled |
+| 21 | `world_find` with an unknown tag (`#ftbstuff:barrels`) silently found nothing | Unknown block/item tags are rejected | Compiled |
+| 22 | `action_move_to` could not get from the water onto a raft: the pathfinder only stepped up one block | Swimmers at the surface climb onto low ledges (top at most half a block above the water's top block, as vanilla swim physics allow). A full block one above the water is not climbable, and a GameTest showed it | GameTest + in game |
+| 23 | **The agent drowned**: a failed move left it under a raft, and an idle player sinks. Drowning showed only as 50 `damage` events, visible only to an agent that polls | Moves that end (or fail) under water say `underwater`, `air` and a warning; the client emits `low_air`; the MCP server appends one `ALERT` line about damage, low air or death to the next tool result; an idle client actor treads water (holds jump; never while a person presses movement keys) | In game |
+| 24 | A swim up to the surface stopped one block short: a waypoint counted as reached with the feet 0.98 below it | Waypoints are not reached while the feet are more than 0.4 below them | In game |
+| 25 | `action_mine` collected a drop from the hole it had made and fell into the water | Mining never stands on the block it breaks when nothing solid is under it | Compiled |
+| 26 | **A mine picked a standing spot under the raft deck**: breaking under water while floating is 25x slower; 77 s and 126 damage | Reach spots prefer being fully out of water (fallback: any), a mine that starts in reach in water looks for a dry spot first, and every task but a move stops with reason `low_air` below a quarter of the air | In game: the guard stopped a mine and a pickup at 75/300 air; crates broken from the deck in 77-94 ticks |
+| 27 | `craft_plan` for a crafting table chose Crafting On A Stick's uncraft recipe (a cycle) and reported it missing. Planks came from signs, logs from Chipped variants or Mystical Agriculture essence | Ingredient options never include the item being made or an ancestor (Chipped's "log from chipped log" lists the log itself); a block is gathered (`reason: gather`) when every recipe is unresolvable or only trades it 1:1. Now: gather 1 spruce log, planks, table | Unit tests + in game |
+| 29 | `menu_craft` for a crafting table reported a **spruce pressure plate**: the client took the result while it still showed the interim output of two planks | The result is taken only once the slot shows the recipe's output; the diff waits for the server's updates | GameTests |
+| 30 | `craft_plan` for flint went through two Mystical Agriculture machines. In this pack flint comes from crate loot (KubeJS), which no recipe shows | Each modded machine weighs like 20 items when choosing recipes; plans list their `machines` with a hint to gather common drops | In game |
+| 31 | Long swims ran a block under the surface and out of air | Water nodes with the head under water cost twice as much | Compiled |
+| 32 | String comes from banners broken with flint shears (a KubeJS drop), but `action_mine` picks its own tool and reported `tool: hand` while holding the shears | `action_mine` takes `tool`; the report names the item really in hand | In game (8 more string) |
+| 33 | `action_place` failed with `inside_player` when a pickup left the body overlapping the spot (also a flaky GameTest) | Steps back once (two blocks sideways) and places | GameTests x3 |
+| 34 | Mining from the water drifted out of reach mid-break (`out_of_reach` on 2 of 6 banners) | A mine treads water while breaking from the water | Compiled |
+| 35 | `or(item(a)item(b))` filters (spruce or bamboo strainer) came back raw | Reported as an `items` list | In game |
+| 36 | **`action_mine` hung until its 90 s timeout** with the Barrel Smasher in hand. The smasher's break speed is negative on anything but barrels, so the expected break time was infinite and a time-based stall check never fired. Found by printing the client's break progress: 0, -1.03, -1.93 ... | Actors report break progress (the client through an accessor mixin on `MultiPlayerGameMode`). A mine fails over when progress makes no new high for 5 s, or at once when the held item cannot break the block: it switches to an empty slot or any item that breaks like a hand, then gives up with `not_breaking` | In game (switched to the quest book, plank broken in 126 ticks) |
+| 37 | `menu_craft` stopped at 2 of 4 bamboo sticks (and at 2 of 3 cloth meshes) and reported one stick fewer than it made | Both read the client inventory before the server's updates arrived: a batch looks again for a few ticks before stopping short, and the report waits until the counts are stable | GameTests |
+| 38 | `craft_plan` for the strainer asked for a spruce log although 8 bamboo in the inventory make the sticks | Open | |
+| 39 | `knowledge_search` returns the same guide page once per language (`_en_us/`, `_fr_fr/`, base) | Open | |
+| 28 | `action_use_item` holds for 40 ticks by default; Simple Tomb's grave key needs 86 to teleport | None needed: `hold_ticks` exists. Found by reading the item's code, which an agent can't do | n/a |
+
+### Gameplay so far
+
+Claimed The Crash (commlink, maps, a choice of rations) and ticked Crushing Depths. Swam to a raft of debris 93 blocks
+north, broke a crate (bamboo, an enchanted book) and a small crate (gravel). Drowned under the raft (fix 23), respawned
+in the lobby, walked back through the portal, teleported to the grave with Simple Tomb's key and recovered everything.
+Salvaged the raft's slabs (Wooden Slab task done: the slab counts for `tag: minecraft:wooden_slabs`) and planks for a
+crafting table (FTB adds 2 slabs → 1 plank). Crafted the table (Search For Supplies claimed). Eleven gravel breaks gave
+no flint: the pack's KubeJS loot moves flint to crates and barrels. Swam to a second raft 90 blocks away, broke two crates
+(sticks, sushi, 6 flint), crafted Flint Shears (An Unexpected Savior claimed: a Barrel Smasher) and cut banners for
+string (6 of 12 for By The Threads; some drops fell into the sea). After a restart, `tool: flint_shears` cut the rest
+(14 string, quest claimed). The flint was a one-time reward: KubeJS gives 6 flint for the first metal barrel and 8 bamboo
+for the first wooden crate (player stages), on top of barrel loot.
+
+Smashed this raft's two barrels with the Barrel Smasher (heart canister, hamburger, experience bottles, a jar), took its
+planks (the smasher bug, #36), made sticks from bamboo and planks, placed a crafting table on the deck, crafted three
+cloth meshes and a Spruce Water Strainer and set it on the water beside the deck (Sifting Through The Waters claimed:
+13 elder guardian rolls).
+
+Screenshots `04`–`09`: world list, back on the pod, the disconnect from `quests_submit`, the debris crate under water,
+the death screen, standing on the raft. `10`–`13`: the pressure plate, the second raft, the strainer crafted and placed.

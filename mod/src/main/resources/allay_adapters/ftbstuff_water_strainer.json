@@ -1,0 +1,17 @@
+{
+  "id": "ftbstuff:water_strainer",
+  "blocks": [
+    "ftbstuff:oak_water_strainer",
+    "ftbstuff:spruce_water_strainer",
+    "ftbstuff:birch_water_strainer",
+    "ftbstuff:jungle_water_strainer",
+    "ftbstuff:acacia_water_strainer",
+    "ftbstuff:dark_oak_water_strainer",
+    "ftbstuff:mangrove_water_strainer",
+    "ftbstuff:cherry_water_strainer",
+    "ftbstuff:bamboo_water_strainer",
+    "ftbstuff:crimson_water_strainer",
+    "ftbstuff:warped_water_strainer"
+  ],
+  "notes": "Works only while waterlogged (state waterlogged=true): place it INTO a water block, e.g. against the underside of a raft block over the sea; placed on top of water it does nothing. Then it adds strainer loot every few seconds to its 27 output slots: open it (action_use_block) and take the items, or put a hopper or pipe under it."
+}

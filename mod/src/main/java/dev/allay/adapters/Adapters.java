@@ -40,7 +40,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class Adapters {
     private static final Logger LOG = LoggerFactory.getLogger("allaymcp/adapters");
-    private static final List<String> BUILTIN = List.of("vanilla_furnaces", "vanilla_brewing_stand");
+    private static final List<String> BUILTIN = List.of("vanilla_furnaces", "vanilla_brewing_stand", "ftbstuff_water_strainer");
 
     public record Adapter(String id, List<String> blocks, List<String> menus, JsonObject slots, JsonObject data, JsonObject nbt,
                           String notes, String origin) {
