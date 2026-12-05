@@ -56,6 +56,16 @@ public final class MenuApi {
                 .actor()
                 .handler(MenuApi::transfer));
 
+        r.register(RpcMethod.<Ctx>builder("menu.take_all")
+                .scope(Scope.ACT)
+                .desc("Shift-click every item out of the open container (chest, machine output, strainer) into the inventory in "
+                        + "one call; optionally only items matching 'items' specs (id, #tag or substring). Returns the "
+                        + "inventory change and how many slots stayed full (inventory full).")
+                .params(Schema.object()
+                        .opt("items", Schema.array(Schema.str()), "Only take these items"))
+                .actor()
+                .handler(MenuApi::takeAll));
+
         r.register(RpcMethod.<Ctx>builder("menu.button")
                 .scope(Scope.ACT)
                 .desc("Press a menu button by id (enchanting table option 0-2, stonecutter recipe index, loom pattern ...). "
@@ -125,6 +135,33 @@ public final class MenuApi {
             if (!menu.getCarried().isEmpty()) a.clickSlot(from, 0, ClickType.PICKUP);
         }
         return MenuInfo.describe(p, false);
+    }
+
+    static Object takeAll(Ctx c) {
+        Actor a = c.actor();
+        Player p = a.player();
+        AbstractContainerMenu menu = p.containerMenu;
+        if (menu == p.inventoryMenu) throw RpcException.failed("no_menu", "no container is open; open one with action_use_block");
+        if (!menu.getCarried().isEmpty()) throw RpcException.failed("cursor_busy", "the cursor holds an item; put it somewhere first (menu_click)");
+        java.util.function.Predicate<net.minecraft.world.item.ItemStack> want = c.p().has("items")
+                ? Lookup.items(c.p().strings("items")) : st -> true;
+        var before = dev.allay.actor.Inv.counts(p);
+        int moved = 0, left = 0;
+        for (int i = 0; i < menu.slots.size(); i++) {
+            var slot = menu.getSlot(i);
+            // Container slots only; never a crafting result (shift-clicking one crafts).
+            if (slot.container instanceof net.minecraft.world.entity.player.Inventory
+                    || slot instanceof net.minecraft.world.inventory.ResultSlot || !slot.hasItem() || !want.test(slot.getItem())) continue;
+            a.clickSlot(i, 0, ClickType.QUICK_MOVE);
+            if (slot.hasItem() && want.test(slot.getItem())) left++;
+            else moved++;
+        }
+        JsonObject o = new JsonObject();
+        o.addProperty("slots_emptied", moved);
+        if (left > 0) o.addProperty("slots_left", left);
+        o.add("inventory_change", dev.allay.actor.Inv.diff(before, dev.allay.actor.Inv.counts(p)));
+        if (left > 0) o.addProperty("note", "the inventory is full");
+        return o;
     }
 
     @SuppressWarnings("unchecked")
