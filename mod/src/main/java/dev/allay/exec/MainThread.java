@@ -77,8 +77,9 @@ public final class MainThread {
      * Called by a handler that is about to do something that may block the game thread for long (a click that loads a
      * world runs nested game ticks until the world is ready). If the game ticks again before the handler returns, the
      * request is answered at once with {@code reply} instead of timing out; the handler's own result is then dropped.
-     * {@code gameLoop} is the game's own task executor: blocking waits that run no ticks (reading world data) still
-     * run its tasks, so a check queued there notices them too.
+     * {@code gameLoop} queues onto the game's own task queue: blocking waits that run no ticks (reading world data)
+     * still run those tasks, so a check queued there notices them too. It must always queue, never run inline
+     * (Minecraft::tell, not Minecraft::execute, which runs at once on the game thread).
      */
     public static void replyEarlyIfBlocked(Supplier<?> reply, @Nullable Executor gameLoop) {
         Running r = RUNNING.get();

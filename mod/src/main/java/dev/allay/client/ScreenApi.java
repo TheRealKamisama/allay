@@ -133,7 +133,7 @@ public final class ScreenApi {
                     int mods = (shift ? 1 : 0) | (ctrl ? 2 : 0) | (alt ? 4 : 0);
                     boolean[] used = {false};
                     dev.allay.exec.MainThread.replyEarlyIfBlocked(() -> Json.obj("handled", true, "busy", true,
-                            "note", "the game is busy (loading or connecting); poll allay_status or screen_get until it is done"), mc);
+                            "note", "the game is busy (loading or connecting); poll allay_status or screen_get until it is done"), mc::tell);
                     // GUIs read modifiers from Screen.hasControlDown() etc., not from the event flags.
                     ForcedModifiers.with(shift, ctrl, alt, () -> {
                         used[0] = s.keyPressed(code, 0, mods);
@@ -332,7 +332,7 @@ public final class ScreenApi {
             return Json.obj("handled", true, "x", fx, "y", fy, "busy", true,
                     "screen", now == null ? "closed" : now.getTitle().getString(),
                     "note", "the game is busy (loading or connecting); poll allay_status or screen_get until it is done");
-        }, Minecraft.getInstance());
+        }, Minecraft.getInstance()::tell);
         boolean handled = s.mouseClicked(x, y, button);
         s.mouseReleased(x, y, button);
         JsonObject o = Json.obj("handled", handled, "x", x, "y", y);
