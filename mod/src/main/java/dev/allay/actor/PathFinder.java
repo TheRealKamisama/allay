@@ -121,6 +121,13 @@ public final class PathFinder {
                 out.add(new Move(m.above(), base + 1.0 + penalty(m.above())));
                 continue;
             }
+            // Climb out of water: a swimmer at the surface (jump held, pushing against the block) gets onto a low
+            // ledge such as a raft's slab deck, at most half a block above the surface. A full block is too high.
+            if (!diag && inWater && !isWater(p.above()) && passable(p.above(2)) && lowLedge(m.above())
+                    && standable(m.above(2))) {
+                out.add(new Move(m.above(2), base + 2.0 + penalty(m.above(2))));
+                continue;
+            }
             // Drop down up to 3 blocks.
             if (open2(m)) {
                 for (int k = 1; k <= 3; k++) {
@@ -199,6 +206,14 @@ public final class PathFinder {
         if (below == null || hazard(below)) return false;
         VoxelShape shape = below.getCollisionShape(level, p.below());
         return !shape.isEmpty() && shape.max(net.minecraft.core.Direction.Axis.Y) <= 1.0;
+    }
+
+    /** A block whose collision top is at most half a block up (bottom slab, trapdoor, carpet). */
+    private boolean lowLedge(BlockPos p) {
+        BlockState s = state(p);
+        if (s == null || hazard(s)) return false;
+        VoxelShape shape = s.getCollisionShape(level, p);
+        return !shape.isEmpty() && shape.max(net.minecraft.core.Direction.Axis.Y) <= 0.5;
     }
 
     private boolean standableOrSwim(BlockPos p) {

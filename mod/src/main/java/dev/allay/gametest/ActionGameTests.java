@@ -145,6 +145,34 @@ public final class ActionGameTests {
                 .await(helper);
     }
 
+    /** A swimmer climbs out of water onto a slab ledge just above the surface (a raft deck). */
+    @GameTest(template = "floor_16", timeoutTicks = 1200)
+    public static void botClimbsOutOfWaterOntoSlab(GameTestHelper helper) {
+        climbOut(helper, "AllaySwimSlab", Blocks.SMOOTH_STONE_SLAB);
+    }
+
+    private static void climbOut(GameTestHelper helper, String name, net.minecraft.world.level.block.Block ledgeTop) {
+        // Pool x 2..7, z 2..7, water at y 2..3 (surface block y=3); ledge x 8..10 of stone with ledgeTop at y=4.
+        for (int x = 1; x <= 10; x++) {
+            for (int z = 1; z <= 8; z++) {
+                boolean pool = x >= 2 && x <= 7 && z >= 2 && z <= 7;
+                for (int y = 2; y <= 3; y++) helper.setBlock(x, y, z, pool ? Blocks.WATER : Blocks.STONE);
+                if (x >= 8) helper.setBlock(x, 4, z, ledgeTop);
+            }
+        }
+        BlockPos start = helper.absolutePos(new BlockPos(3, 3, 4));
+        BlockPos dest = helper.absolutePos(new BlockPos(9, 5, 4));
+        new Script()
+                .call("bot.spawn", Json.obj("name", name, "pos", vec(start), "game_mode", "survival"), r -> {
+                    check(result(r).get("name").getAsString().equals(name), "spawned");
+                })
+                .call("action.move_to", Json.obj("pos", pos(dest), "actor", name), r -> {
+                    check(result(r).get("arrived").getAsBoolean(), "climbed onto the ledge");
+                })
+                .call("bot.despawn", Json.obj("name", name), r -> check(result(r).has("despawned"), "despawned"))
+                .await(helper);
+    }
+
     @GameTest(template = "floor_8", timeoutTicks = 400)
     public static void botMethodsValidateInput(GameTestHelper helper) {
         new Script()
