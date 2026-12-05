@@ -93,6 +93,28 @@ public final class ClientActor implements Actor {
         p.setSprinting(sprint && forward > 0);
     }
 
+    /**
+     * Called each tick while no task runs. An idle player sinks in water and drowns while the agent thinks (it happened
+     * in play-testing), so tread water like a person would: hold jump to float at the surface. Never while a person
+     * is pressing movement keys.
+     */
+    void idleTick() {
+        LocalPlayer p = player();
+        if (p == null || !p.isInWater() || p.onGround() || p.getAbilities().flying) {
+            if (treading) {
+                treading = false;
+                move(0, 0, false, false, false);
+            }
+            return;
+        }
+        var o = mc().options;
+        if (o.keyUp.isDown() || o.keyDown.isDown() || o.keyLeft.isDown() || o.keyRight.isDown() || o.keyJump.isDown() || o.keyShift.isDown()) return;
+        treading = true;
+        move(0, 0, true, false, false);
+    }
+
+    private boolean treading;
+
     @Override
     public void setRotation(float yaw, float pitch) {
         LocalPlayer p = player();

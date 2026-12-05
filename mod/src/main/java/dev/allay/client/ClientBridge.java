@@ -129,7 +129,10 @@ public final class ClientBridge extends GameHost {
     void tick() {
         main.setBudgetMillis(AllayConfig.TICK_BUDGET_MS.get());
         main.drain();
-        if (ClientActor.INSTANCE.present()) ClientActor.INSTANCE.tasks().tick();
+        if (ClientActor.INSTANCE.present()) {
+            ClientActor.INSTANCE.tasks().tick();
+            if (ClientActor.INSTANCE.tasks().current() == null && hasSessions()) ClientActor.INSTANCE.idleTick();
+        }
         ScreenApi.tick();
         if (events != null) events.tick();
     }

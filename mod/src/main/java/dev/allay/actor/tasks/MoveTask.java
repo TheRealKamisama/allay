@@ -74,7 +74,10 @@ public final class MoveTask implements TaskRunner.Task {
         double reach = Math.max(2.5, a.player().blockInteractionRange() - 0.8);
         double r2 = reach * reach;
         Vec3 c = Vec3.atCenterOf(target);
+        // Never stand on the block being mined when it is all that holds us up (a raft deck over water, a bridge).
+        boolean unsafeTop = !PathFinder.solidAt(a.level(), target.below());
         return new MoveTask(a, p -> !p.equals(target) && !p.above().equals(target)
+                && !(unsafeTop && p.below().equals(target))
                 && new Vec3(p.getX() + 0.5, p.getY() + 1.62, p.getZ() + 0.5).distanceToSqr(c) <= r2, target, false);
     }
 
@@ -144,7 +147,10 @@ public final class MoveTask implements TaskRunner.Task {
         while (idx < path.size()) {
             BlockPos w = path.get(idx);
             double dx = w.getX() + 0.5 - pos.x, dz = w.getZ() + 0.5 - pos.z;
-            if (dx * dx + dz * dz < 0.35 * 0.35 && Math.abs(pos.y - w.getY()) < 1.1) {
+            // Feet may be up to a block above the waypoint (slabs, falling), but not below it: a swimmer 0.9 under the
+            // surface spot has not arrived and must keep swimming up.
+            double dy = pos.y - w.getY();
+            if (dx * dx + dz * dz < 0.35 * 0.35 && dy > -0.4 && dy < 1.1) {
                 idx++;
                 lastProgress = tick;
             } else {
