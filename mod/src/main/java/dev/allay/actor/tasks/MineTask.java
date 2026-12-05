@@ -64,8 +64,8 @@ public final class MineTask implements TaskRunner.Task {
                 if (st.isAir()) throw RpcException.failed("already_air", "there is no block at " + pos.toShortString());
                 if (st.getDestroySpeed(a.level(), pos) < 0) throw RpcException.failed("unbreakable", Ser.id(st) + " is unbreakable");
                 blockId = Ser.id(st);
-                // In reach but under water: breaking there is 5-25x slower, so look for a dry spot first.
-                if (!inReach(p, pos) || (approach && !moved && p.isUnderWater())) {
+                // In reach but in the water: breaking there is 5-25x slower, so look for a dry spot first.
+                if (!inReach(p, pos) || (approach && !moved && p.isInWater())) {
                     if (!approach) throw RpcException.failed("out_of_reach", "block is out of reach; move closer or pass approach=true");
                     if (move == null) move = MoveTask.reach(a, pos);
                     if (move.tick(tick) == null) return null;

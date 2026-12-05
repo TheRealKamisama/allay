@@ -71,6 +71,10 @@ public final class MoveTask implements TaskRunner.Task {
         return target;
     }
 
+    private static boolean wet(Actor a, BlockPos p) {
+        return a.level().getFluidState(p).is(net.minecraft.tags.FluidTags.WATER);
+    }
+
     /** Goal: a spot from which the block at {@code target} is within interaction reach (and not inside it). */
     public static MoveTask reach(Actor a, BlockPos target) {
         double reach = Math.max(2.5, a.player().blockInteractionRange() - 0.8);
@@ -81,10 +85,9 @@ public final class MoveTask implements TaskRunner.Task {
         Predicate<BlockPos> inReach = p -> !p.equals(target) && !p.above().equals(target)
                 && !(unsafeTop && p.below().equals(target))
                 && new Vec3(p.getX() + 0.5, p.getY() + 1.62, p.getZ() + 0.5).distanceToSqr(c) <= r2;
-        // Prefer a spot with the head out of water: working under water is five times slower (25 when floating) and
-        // the air runs out. Only if there is none, any spot in reach.
-        MoveTask m = new MoveTask(a, p -> inReach.test(p) && !a.level().getFluidState(p.above()).is(net.minecraft.tags.FluidTags.WATER),
-                target, false);
+        // Prefer a spot out of the water: breaking is five times slower with the eyes under water and five times again
+        // when floating instead of standing, and the air runs out. Only if there is none, any spot in reach.
+        MoveTask m = new MoveTask(a, p -> inReach.test(p) && !wet(a, p) && !wet(a, p.above()), target, false);
         m.fallbackGoal = inReach;
         return m;
     }
