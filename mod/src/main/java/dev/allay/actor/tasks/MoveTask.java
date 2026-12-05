@@ -99,6 +99,7 @@ public final class MoveTask implements TaskRunner.Task {
             JsonObject data = new JsonObject();
             data.addProperty("reason", r.failure());
             data.addProperty("nodes_searched", r.expanded());
+            underwaterWarning(p, data);
             throw new RpcException(RpcException.ACTION_FAILED, "no path to " + target.toShortString()
                     + " (" + r.failure() + "); the area may be blocked, unloaded or need mining/bridging", data);
         }
@@ -180,7 +181,12 @@ public final class MoveTask implements TaskRunner.Task {
     }
 
     private void replan(String why) {
-        if (++repaths > 6) throw RpcException.failed("stuck", "movement got stuck (" + why + ") near " + a.player().blockPosition().toShortString());
+        if (++repaths > 6) {
+            JsonObject data = dev.allay.bridge.Json.obj("reason", "stuck");
+            underwaterWarning(a.player(), data);
+            throw new RpcException(RpcException.ACTION_FAILED, "movement got stuck (" + why + ") near "
+                    + a.player().blockPosition().toShortString(), data);
+        }
         a.stopMoving();
         path = null;
     }
@@ -192,9 +198,18 @@ public final class MoveTask implements TaskRunner.Task {
         o.add("pos", Ser.vec(a.player().position()));
         o.addProperty("distance_to_target", Ser.round(Math.sqrt(a.player().blockPosition().distSqr(target))));
         if (!atGoal()) o.addProperty("note", "stopped at the closest reachable point");
+        underwaterWarning(a.player(), o);
         o.addProperty("ticks", ticks);
         if (repaths > 0) o.addProperty("repaths", repaths);
         return o;
+    }
+
+    /** Ending a move with the head underwater is how agents drown while thinking: say so. */
+    public static void underwaterWarning(net.minecraft.world.entity.player.Player p, JsonObject o) {
+        if (!p.isUnderWater()) return;
+        o.addProperty("underwater", true);
+        o.addProperty("air", p.getAirSupply() + "/" + p.getMaxAirSupply());
+        o.addProperty("warning", "your head is under water: move to a spot above the surface before air runs out");
     }
 
     @Override

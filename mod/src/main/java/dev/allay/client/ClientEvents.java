@@ -50,7 +50,9 @@ final class ClientEvents {
         bridge.broadcast("chat", o);
     }
 
-    /** Client tick: health changes and death. */
+    private boolean lowAirReported;
+
+    /** Client tick: health changes, low air and death. */
     void tick() {
         LocalPlayer p = Minecraft.getInstance().player;
         if (p == null) {
@@ -65,6 +67,13 @@ final class ClientEvents {
             if (p.getLastDamageSource() != null) o.addProperty("source", p.getLastDamageSource().getMsgId());
             bridge.broadcast("damage", o);
         }
+        // Low air: one event when it drops below a third, so an agent busy elsewhere surfaces before drowning.
+        boolean lowAir = p.getAirSupply() < p.getMaxAirSupply() / 3;
+        if (lowAir && !lowAirReported && bridge.hasSessions()) {
+            bridge.broadcast("low_air", dev.allay.bridge.Json.obj("air", p.getAirSupply(), "max", p.getMaxAirSupply(),
+                    "pos", Ser.pos(p.blockPosition()), "note", "swim up (action_move_to a spot above the water) or you will drown"));
+        }
+        lowAirReported = lowAir;
         if (p.isDeadOrDying() && !deadReported) {
             deadReported = true;
             if (bridge.hasSessions()) bridge.broadcast("death", dev.allay.bridge.Json.obj("pos", Ser.pos(p.blockPosition())));
