@@ -71,6 +71,16 @@ public final class MoveTask implements TaskRunner.Task {
         return target;
     }
 
+    /** Like {@link #reach}, but at least two blocks away sideways so the body cannot overlap the target block. */
+    public static MoveTask reachClear(Actor a, BlockPos target) {
+        double reach = Math.max(2.5, a.player().blockInteractionRange() - 0.8);
+        double r2 = reach * reach;
+        Vec3 c = Vec3.atCenterOf(target);
+        return new MoveTask(a, p -> (Math.max(Math.abs(p.getX() - target.getX()), Math.abs(p.getZ() - target.getZ())) >= 2
+                        || p.getY() > target.getY() || p.getY() + 1 < target.getY())
+                && new Vec3(p.getX() + 0.5, p.getY() + 1.62, p.getZ() + 0.5).distanceToSqr(c) <= r2, target, false);
+    }
+
     private static boolean wet(Actor a, BlockPos p) {
         return a.level().getFluidState(p).is(net.minecraft.tags.FluidTags.WATER);
     }

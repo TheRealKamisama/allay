@@ -31,7 +31,15 @@ public final class MineTask implements TaskRunner.Task {
     private Map<String, Integer> before = Map.of();
     private int phaseStart;
 
+    /** Item spec the agent wants to break with (shears on banners), or null for the best tool. */
+    private final @Nullable String toolSpec;
+
     public MineTask(Actor a, BlockPos pos, boolean approach, boolean collect) {
+        this(a, pos, approach, collect, null);
+    }
+
+    public MineTask(Actor a, BlockPos pos, boolean approach, boolean collect, @Nullable String toolSpec) {
+        this.toolSpec = toolSpec;
         this.a = a;
         this.pos = pos.immutable();
         this.approach = approach;
@@ -77,13 +85,19 @@ public final class MineTask implements TaskRunner.Task {
             }
             case START -> {
                 BlockState st = a.level().getBlockState(pos);
-                int toolSlot = Inv.bestTool(p, st);
-                if (toolSlot >= 0) {
-                    Inv.toHand(a, toolSlot);
-                    tool = Ser.id(p.getInventory().getItem(p.getInventory().selected));
-                } else if (toolSlot == -2) {
-                    tool = "none (no correct tool: the block will drop nothing)";
+                if (toolSpec != null) {
+                    // Modpacks give tools special drops (flint shears on banners give string): the agent decides.
+                    int slot = Inv.find(p, dev.allay.api.Lookup.items(java.util.List.of(toolSpec)));
+                    if (slot < 0) throw RpcException.failed("missing_tool", "no " + toolSpec + " in the inventory");
+                    Inv.toHand(a, slot);
+                } else {
+                    int toolSlot = Inv.bestTool(p, st);
+                    if (toolSlot >= 0) Inv.toHand(a, toolSlot);
+                    else if (toolSlot == -2) tool = "none (no correct tool: the block will drop nothing)";
                 }
+                // Report what is really in hand: an agent may have selected something itself.
+                net.minecraft.world.item.ItemStack held = p.getMainHandItem();
+                if (!tool.startsWith("none")) tool = held.isEmpty() ? "hand" : Ser.id(held);
                 before = Inv.counts(p);
                 Vec3 eye = p.getEyePosition();
                 face = Direction.getNearest(eye.x - (pos.getX() + 0.5), eye.y - (pos.getY() + 0.5), eye.z - (pos.getZ() + 0.5));

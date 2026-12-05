@@ -50,14 +50,17 @@ public final class ActionApi {
                 .handler(c -> start(c, MoveTask.near(c.actor(), WorldApi.pos(c, "pos"), c.p().number("range", 1), c.p().bool("sprint", false)), 120)));
 
         r.register(act("action.mine")
-                .desc("Break a block like a player: walks into reach (approach), picks the best tool from the inventory, "
-                        + "mines for the real break time, then picks up drops (collect). Reports inventory change.")
+                .desc("Break a block like a player: walks into reach (approach), picks the best tool from the inventory "
+                        + "(or the given tool), mines for the real break time, then picks up drops (collect). Reports "
+                        + "inventory change.")
                 .params(Schema.object()
                         .req("pos", Schema.pos(), "Block to break")
+                        .opt("tool", Schema.str(), "Item to break it with instead of the best tool, e.g. shears when a quest says so")
                         .opt("approach", Schema.bool(true), "Walk into reach first")
                         .opt("collect", Schema.bool(true), "Pick up the drops"))
                 .isLong()
-                .handler(c -> start(c, new MineTask(c.actor(), WorldApi.pos(c, "pos"), c.p().bool("approach", true), c.p().bool("collect", true)), 90)));
+                .handler(c -> start(c, new MineTask(c.actor(), WorldApi.pos(c, "pos"), c.p().bool("approach", true), c.p().bool("collect", true),
+                        c.p().optStr("tool")), 90)));
 
         r.register(act("action.mine_many")
                 .desc("Mine up to `count` blocks matching specs near the actor (nearest first), e.g. blocks=['#minecraft:logs'] "

@@ -224,7 +224,8 @@ public final class PathFinder {
         BlockState s = state(p);
         if (s == null) return 0;
         if (s.is(Blocks.COBWEB)) return 8;
-        if (isWater(p)) return 1.5;
+        // Swim at the surface: a route a block under it runs out of air on long swims.
+        if (isWater(p)) return isWater(p.above()) ? 3.0 : 1.5;
         BlockState below = state(p.below());
         if (below != null && (below.is(Blocks.SOUL_SAND) || below.is(Blocks.HONEY_BLOCK))) return 1;
         return 0;

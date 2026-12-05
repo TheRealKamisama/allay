@@ -29,6 +29,8 @@ public final class PlaceTask implements TaskRunner.Task {
     private final @Nullable Direction preferredFace;
     private final boolean approach;
     private @Nullable MoveTask move;
+    private @Nullable MoveTask aside;
+    private boolean asideDone;
     private @Nullable BlockHitResult hit;
     private BlockState before;
     private int step;
@@ -71,9 +73,15 @@ public final class PlaceTask implements TaskRunner.Task {
                     if (move == null) move = MoveTask.reach(a, pos);
                     if (move.tick(tick) == null) return null;
                 }
-                if (p.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(pos))) {
-                    throw RpcException.failed("inside_player", "the actor is standing in the target position");
+                // Standing in the way (the walk or a pickup ended next to the spot): step back once, then place.
+                boolean inTheWay = p.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(pos));
+                if (inTheWay && approach && aside == null) aside = MoveTask.reachClear(a, pos);
+                if (aside != null && !asideDone) {
+                    if (aside.tick(tick) == null) return null;
+                    asideDone = true;
+                    inTheWay = p.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(pos));
                 }
+                if (inTheWay) throw RpcException.failed("inside_player", "the actor is standing in the target position");
                 if (item != null && !item.test(p.getMainHandItem())) {
                     int slot = Inv.find(p, item);
                     if (slot < 0) throw RpcException.failed("missing_item", "the item to place is not in the inventory");
