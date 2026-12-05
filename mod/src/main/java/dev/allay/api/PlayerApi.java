@@ -65,6 +65,7 @@ public final class PlayerApi {
         if (p.isInWater()) o.addProperty("in_water", true);
         if (p.isInLava()) o.addProperty("in_lava", true);
         if (p.isSleeping()) o.addProperty("sleeping", true);
+        if (p.isCrouching()) o.addProperty("crouching", true);
         if (p.isPassenger() && p.getVehicle() != null) o.addProperty("riding", BuiltInRegistries.ENTITY_TYPE.getKey(p.getVehicle().getType()).toString());
         o.addProperty("selected_slot", p.getInventory().selected);
         o.add("main_hand", Ser.item(p.getMainHandItem(), false, null));

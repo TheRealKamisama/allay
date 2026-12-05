@@ -173,6 +173,31 @@ public final class ActionGameTests {
                 .await(helper);
     }
 
+    /** Crafting with no room for the result fails (it used to report a craft that never happened) and keeps the items. */
+    @GameTest(template = "floor_8", timeoutTicks = 400)
+    public static void botCraftWithFullInventoryFails(GameTestHelper helper) {
+        String name = "AllayTestFull";
+        BlockPos start = helper.absolutePos(new BlockPos(2, 2, 2));
+        new Script()
+                .call("bot.spawn", Json.obj("name", name, "pos", vec(start), "game_mode", "survival"), r -> check(r.has("result"), "spawned"))
+                .run("fill inventory", () -> {
+                    ServerPlayer p = bot(helper, name);
+                    p.getInventory().clearContent();
+                    for (int i = 0; i < 35; i++) p.getInventory().setItem(i, new ItemStack(Items.STONE, 64));
+                    p.getInventory().setItem(35, new ItemStack(Items.OAK_LOG, 2));
+                })
+                .call("menu.craft", Json.obj("item", "minecraft:oak_planks", "actor", name), r -> {
+                    check(r.has("error") && r.toString().contains("inventory_full"), "inventory_full: " + r);
+                })
+                .run("logs kept", () -> {
+                    ServerPlayer p = bot(helper, name);
+                    check(p.getInventory().countItem(Items.OAK_LOG) == 2, "2 logs back in the inventory, got "
+                            + p.getInventory().countItem(Items.OAK_LOG));
+                })
+                .call("bot.despawn", Json.obj("name", name), r -> check(result(r).has("despawned"), "despawned"))
+                .await(helper);
+    }
+
     @GameTest(template = "floor_8", timeoutTicks = 400)
     public static void botMethodsValidateInput(GameTestHelper helper) {
         new Script()

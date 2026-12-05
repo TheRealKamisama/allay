@@ -123,7 +123,7 @@ public final class WorldApi {
         if (st.isAir()) o.addProperty("air", true);
         if (!st.getFluidState().isEmpty())
             o.addProperty("fluid", BuiltInRegistries.FLUID.getKey(st.getFluidState().getType()).toString());
-        o.addProperty("light", l.getMaxLocalRawBrightness(pos));
+        o.addProperty("light", light(l, pos));
         o.addProperty("sky_light", l.getBrightness(LightLayer.SKY, pos));
         o.addProperty("solid", st.isSolidRender(l, pos));
         float hardness = st.getDestroySpeed(l, pos);
@@ -143,6 +143,18 @@ public final class WorldApi {
     }
 
     /** A sign's text, front and back; players write signs, so it is marked untrusted. */
+    /**
+     * Light as plants and mobs see it now (block light, or sky light dimmed by the time of day and weather). The client
+     * level computes its sky darkness only once, when it loads, so it is computed here the way the server does.
+     */
+    static int light(Level l, BlockPos pos) {
+        double rain = 1.0 - l.getRainLevel(1.0F) * 5.0F / 16.0;
+        double thunder = 1.0 - l.getThunderLevel(1.0F) * 5.0F / 16.0;
+        double day = 0.5 + 2.0 * net.minecraft.util.Mth.clamp(net.minecraft.util.Mth.cos(l.getTimeOfDay(1.0F) * (float) (Math.PI * 2)), -0.25, 0.25);
+        int darken = l.dimensionType().hasFixedTime() ? l.getSkyDarken() : (int) ((1.0 - day * rain * thunder) * 11.0);
+        return l.getMaxLocalRawBrightness(pos, darken);
+    }
+
     static void signText(net.minecraft.world.level.block.entity.SignBlockEntity sign, JsonObject o) {
         boolean any = false;
         for (boolean front : new boolean[] {true, false}) {
@@ -301,7 +313,7 @@ public final class WorldApi {
         l.getBiome(center).unwrapKey().ifPresent(k -> env.addProperty("biome", k.location().toString()));
         env.addProperty("time_of_day", l.getDayTime() % 24000L);
         env.addProperty("raining", l.isRaining());
-        env.addProperty("light", l.getMaxLocalRawBrightness(center));
+        env.addProperty("light", light(l, center));
         env.addProperty("can_see_sky", l.canSeeSky(center));
         o.add("environment", env);
         o.add("center", Ser.pos(center));
