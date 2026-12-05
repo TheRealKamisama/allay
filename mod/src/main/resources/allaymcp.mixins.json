@@ -9,6 +9,7 @@
   "client": [
     "client.GuiGraphicsMixin",
     "client.GuiMixin",
+    "client.MultiPlayerGameModeAccessor",
     "client.ScreenMixin",
     "client.ScreenModifierMixin"
   ],

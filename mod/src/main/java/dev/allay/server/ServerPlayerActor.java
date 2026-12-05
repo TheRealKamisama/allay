@@ -134,6 +134,11 @@ public class ServerPlayerActor implements Actor {
     }
 
     @Override
+    public float breakProgress() {
+        return breaking == null ? 0 : breakProgress;
+    }
+
+    @Override
     public void stopBreaking() {
         if (breaking != null) player.level().destroyBlockProgress(player.getId(), breaking, -1);
         breaking = null;

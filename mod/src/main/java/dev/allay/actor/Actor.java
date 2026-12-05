@@ -67,6 +67,11 @@ public interface Actor {
 
     void stopBreaking();
 
+    /** Progress of the current break (normally 0..1; negative when the held item cannot break it), NaN if unknown. */
+    default float breakProgress() {
+        return Float.NaN;
+    }
+
     InteractionResult useItemOn(InteractionHand hand, BlockHitResult hit);
 
     InteractionResult useItem(InteractionHand hand);

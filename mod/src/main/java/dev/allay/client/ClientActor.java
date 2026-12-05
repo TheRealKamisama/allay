@@ -143,6 +143,11 @@ public final class ClientActor implements Actor {
     }
 
     @Override
+    public float breakProgress() {
+        return ((dev.allay.mixin.client.MultiPlayerGameModeAccessor) gm()).allay$destroyProgress();
+    }
+
+    @Override
     public void stopBreaking() {
         gm().stopDestroyBlock();
     }

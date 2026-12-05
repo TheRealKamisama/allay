@@ -54,12 +54,15 @@ public final class MineTask implements TaskRunner.Task {
 
     @Override
     public String progress() {
-        return phase.name().toLowerCase() + " " + blockId + " at " + pos.toShortString();
+        String s = phase.name().toLowerCase() + " " + blockId + " at " + pos.toShortString();
+        return phase == Phase.BREAK && bestProgress > 0 ? s + " (" + Math.round(bestProgress * 100) + "%)" : s;
     }
 
     private boolean moved;
     private int expectedTicks = Integer.MAX_VALUE / 4;
     private boolean triedBareHand;
+    private float bestProgress;
+    private int lastAdvance;
     private boolean treading;
 
     static boolean inReach(Player p, BlockPos pos) {
@@ -112,6 +115,14 @@ public final class MineTask implements TaskRunner.Task {
                 if (!a.startBreaking(pos, face)) throw RpcException.failed("refused", "the game refused to break this block (protected area or game mode)");
                 phase = Phase.BREAK;
                 phaseStart = tick;
+                // A held item with no (or negative) break speed for this block never breaks it: OceanBlock 2's
+                // Barrel Smasher on anything but barrels.
+                if (perTick <= 0) {
+                    stalled(p, tick);
+                    return null;
+                }
+                lastAdvance = tick;
+                bestProgress = 0;
                 return null;
             }
             case BREAK -> {
@@ -126,7 +137,14 @@ public final class MineTask implements TaskRunner.Task {
                 }
                 if (!inReach(p, pos)) throw RpcException.failed("out_of_reach", "moved out of reach while mining");
                 if (!a.continueBreaking(pos, face)) {
-                    if (tick - phaseStart > expectedTicks * 2L + 40) stalled(p, tick);
+                    // Stalled: no new high in break progress for 5 s (it keeps resetting, or a break the server
+                    // refused came back). Without a progress reading, compare with the expected break time.
+                    float pr = a.breakProgress();
+                    if (pr > bestProgress + 1e-6f) {
+                        bestProgress = pr;
+                        lastAdvance = tick;
+                    }
+                    if (!Float.isNaN(pr) ? tick - lastAdvance > 100 : tick - phaseStart > expectedTicks * 2L + 40) stalled(p, tick);
                     return null;
                 }
                 a.stopBreaking();
@@ -166,17 +184,23 @@ public final class MineTask implements TaskRunner.Task {
     private void stalled(Player p, int tick) {
         a.stopBreaking();
         if (!triedBareHand && toolSpec == null && !p.getMainHandItem().isEmpty()) {
-            for (int i = 0; i < 9; i++) {
-                if (p.getInventory().getItem(i).isEmpty()) {
-                    triedBareHand = true;
-                    a.selectHotbar(i);
-                    phase = Phase.START;
-                    return;
-                }
+            triedBareHand = true;
+            // An empty hotbar slot, else any item that breaks like a hand (string, food) and cannot wear out.
+            BlockState st = a.level().getBlockState(pos);
+            int slot = -1;
+            for (int i = 0; i < 9 && slot < 0; i++) if (p.getInventory().getItem(i).isEmpty()) slot = i;
+            for (int i = 0; i < 36 && slot < 0; i++) {
+                net.minecraft.world.item.ItemStack s = p.getInventory().getItem(i);
+                if (!s.isDamageableItem() && s.getDestroySpeed(st) >= 1.0f && i != p.getInventory().selected) slot = i;
+            }
+            if (slot >= 0) {
+                Inv.toHand(a, slot);
+                phase = Phase.START;
+                return;
             }
         }
-        throw RpcException.failed("not_breaking", "the block is not breaking after " + (tick - phaseStart) + " ticks (about "
-                + expectedTicks + " expected): the held item (" + Ser.id(p.getMainHandItem()) + ") or a protected area may "
+        throw RpcException.failed("not_breaking", "the block is not breaking after " + (tick - phaseStart) + " ticks (progress stuck at "
+                + Math.round(bestProgress * 100) + "%): the held item (" + Ser.id(p.getMainHandItem()) + ") or a protected area may "
                 + "prevent it; try another item in hand");
     }
 
