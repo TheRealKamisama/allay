@@ -33,7 +33,8 @@ public final class FtbQuestsClientApi {
 
     private static final String STATUS_HELP = "Status: completed (claimable when rewards are waiting), in_progress, "
             + "available (dependencies done), locked (dependencies not done). In packs with flexible progression a locked "
-            + "quest has early_progress=true: its tasks already count, but it is not the next step. Item tasks give 'item', "
+            + "quest has early_progress=true: its tasks already count, but it is not the next step; waiting_for_dependencies=true: "
+            + "its tasks are done and it completes once the quests it depends on are. Item tasks give 'item', "
             + "or 'tag'/'items'/'filter' when any matching item counts. Quest and task ids are FTB Quests hex ids.";
 
     public static void register(RpcRegistry<Ctx> r) {
@@ -225,6 +226,13 @@ public final class FtbQuestsClientApi {
             tasks.add(to);
         }
         o.add("tasks", tasks);
+        // All tasks done but not complete: FTB completes a quest only once its dependencies are (flexible mode).
+        String st = o.get("status").getAsString();
+        if (!tasks.isEmpty() && (st.equals("in_progress") || st.equals("locked"))) {
+            boolean allDone = true;
+            for (var t : tasks) allDone &= t.getAsJsonObject().has("done");
+            if (allDone && !(boolean) call(team, "areDependenciesComplete", q)) o.addProperty("waiting_for_dependencies", true);
+        }
         JsonArray rewards = new JsonArray();
         for (Object rw : (java.util.Collection<?>) get(q, "getRewards")) {
             JsonObject ro = Json.obj("id", code(rw), "title", title(rw));
@@ -247,7 +255,8 @@ public final class FtbQuestsClientApi {
             StringBuilder sb = new StringBuilder();
             for (Component line : (List<Component>) get(q, "getDescription")) {
                 String s = line.getString();
-                if (s.startsWith("{@pagebreak}") || s.startsWith("{image:")) continue;
+                String t = s.strip();
+                if (t.startsWith("{@pagebreak}") || t.equals("@pagebreak") || t.startsWith("{image:")) continue;
                 sb.append(clean(s)).append('\n');
             }
             if (!sb.isEmpty()) o.addProperty("description", sb.toString().strip());

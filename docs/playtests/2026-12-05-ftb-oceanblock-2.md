@@ -94,15 +94,29 @@ Same instance and world, client relaunched with the fixes from session 1. Screen
 | 27 | `craft_plan` for a crafting table chose Crafting On A Stick's uncraft recipe (a cycle) and reported it missing. Planks came from signs, logs from Chipped variants or Mystical Agriculture essence | Ingredient options never include the item being made or an ancestor (Chipped's "log from chipped log" lists the log itself); a block is gathered (`reason: gather`) when every recipe is unresolvable or only trades it 1:1. Now: gather 1 spruce log, planks, table | Unit tests + in game |
 | 29 | `menu_craft` for a crafting table reported a **spruce pressure plate**: the client took the result while it still showed the interim output of two planks | The result is taken only once the slot shows the recipe's output; the diff waits for the server's updates | GameTests |
 | 30 | `craft_plan` for flint went through two Mystical Agriculture machines. In this pack flint comes from crate loot (KubeJS), which no recipe shows | Each modded machine weighs like 20 items when choosing recipes; plans list their `machines` with a hint to gather common drops | In game |
-| 31 | Long swims ran a block under the surface and out of air | Water nodes with the head under water cost twice as much | Compiled |
+| 31 | Long swims ran a block under the surface and out of air | Water nodes with the head under water cost twice as much | In game (two 86-block swims, air never dropped) |
 | 32 | String comes from banners broken with flint shears (a KubeJS drop), but `action_mine` picks its own tool and reported `tool: hand` while holding the shears | `action_mine` takes `tool`; the report names the item really in hand | In game (8 more string) |
 | 33 | `action_place` failed with `inside_player` when a pickup left the body overlapping the spot (also a flaky GameTest) | Steps back once (two blocks sideways) and places | GameTests x3 |
 | 34 | Mining from the water drifted out of reach mid-break (`out_of_reach` on 2 of 6 banners) | A mine treads water while breaking from the water | Compiled |
 | 35 | `or(item(a)item(b))` filters (spruce or bamboo strainer) came back raw | Reported as an `items` list | In game |
 | 36 | **`action_mine` hung until its 90 s timeout** with the Barrel Smasher in hand. The smasher's break speed is negative on anything but barrels, so the expected break time was infinite and a time-based stall check never fired. Found by printing the client's break progress: 0, -1.03, -1.93 ... | Actors report break progress (the client through an accessor mixin on `MultiPlayerGameMode`). A mine fails over when progress makes no new high for 5 s, or at once when the held item cannot break the block: it switches to an empty slot or any item that breaks like a hand, then gives up with `not_breaking` | In game (switched to the quest book, plank broken in 126 ticks) |
-| 37 | `menu_craft` stopped at 2 of 4 bamboo sticks (and at 2 of 3 cloth meshes) and reported one stick fewer than it made | Both read the client inventory before the server's updates arrived: a batch looks again for a few ticks before stopping short, and the report waits until the counts are stable | GameTests |
+| 37 | `menu_craft` stopped at 2 of 4 bamboo sticks (and at 2 of 3 cloth meshes) and reported one stick fewer than it made | Both read the client inventory before the server's updates arrived: a batch looks again for a few ticks before stopping short, and the report waits until the counts are stable | In game (19 of 19 cobblestone) |
 | 38 | `craft_plan` for the strainer asked for a spruce log although 8 bamboo in the inventory make the sticks | Open | |
 | 39 | `knowledge_search` returns the same guide page once per language (`_en_us/`, `_fr_fr/`, base) | Open | |
+| 40 | The water strainer sat on top of the water and made nothing: it only works while waterlogged, which nothing in the game says (found in its bytecode) | Built-in adapter for FTB's strainers whose note says so (`world_inspect`/`menu_get`) | In game |
+| 41 | Emptying a 27-slot strainer and clearing a full inventory took one `menu_transfer` per stack | `menu_take_all` (optionally only some items) and `menu_store` (stacks matching specs into the open container) | In game (9 and 15 stacks in one call) |
+| 42 | **Hammering gravel gave sand, never the dirt the quest asks for.** FTB Stuff's `dev_test_*` recipes are enabled when `FMLLoader.isProduction()` is false, and `runPackClient` is a development launch | The test instance gets a KubeJS script removing `dev_test` recipes; CLAUDE.md warns about dev launches | In game (gravel → dirt) |
+| 43 | Drops that fell into deep water sank for a few seconds (to y=180) and collect reported nothing; they float back up later | Collect remembers what it saw and lists drops that left its area as `drops_lost` with positions | In game |
+| 44 | Growing a tree takes dozens of crouches with a hoe (SquatGrow), one `keys_press` each, and SquatGrow's toggle ignored `keys_press` entirely: it listens to raw key events | `keys_press` takes `times`; keyboard bindings go through the game's key handler like a real key | In game (toggle message, two trees grown) |
+| 45 | `player_state` had no crouch state, so a crouch could not be verified | `crouching: true` | In game |
+| 46 | `world_block` said `light: 15` at midnight: the client level computes its sky darkness once, when it loads | Light is computed with the current darkness | Compiled |
+| 47 | **`menu_craft` reported a compressed cobblestone that was never made**: with a full inventory the shift-click on the result does nothing, and the grid's items were dropped when the world closed | Checks for room first, returns the grid and fails with `inventory_full` | GameTest + in game |
+| 48 | With a full inventory, collect walked onto logs it could not pick up and called them unreachable or lost; it also picked up the junk the agent had just dropped instead of the logs | Collect skips items that do not fit and reports `inventory_full`; `action_collect_items` takes an `items` filter | In game |
+| 49 | A quest with all tasks done showed `in_progress` (it completes only once its dependencies do) | `waiting_for_dependencies: true` | Compiled |
+| 50 | Quest descriptions showed a raw `@pagebreak` | Dropped like `{@pagebreak}` | Compiled |
+| 51 | SquatGrow (mod behaviour): only blocks within one block up or down of the feet grow, and after a world load squatting does nothing until the toggle is pressed off and on | Not Allay's; an agent has to know | n/a |
+| 52 | Filling a bowl needs a clear ray to a water source; `looking_at` ignores fluids, so a miss looks like nothing at all. Water bowls do not stack, so each pour leaves an empty bowl selected | Open: report the fluid the player looks at | |
+| 53 | `action_place` once failed with `no_support` on top of a closed trapdoor right after a world load; the same call worked later | Not reproduced | |
 | 28 | `action_use_item` holds for 40 ticks by default; Simple Tomb's grave key needs 86 to teleport | None needed: `hold_ticks` exists. Found by reading the item's code, which an agent can't do | n/a |
 
 ### Gameplay so far
@@ -123,5 +137,13 @@ planks (the smasher bug, #36), made sticks from bamboo and planks, placed a craf
 cloth meshes and a Spruce Water Strainer and set it on the water beside the deck (Sifting Through The Waters claimed:
 13 elder guardian rolls).
 
+Made a stone hammer from strainer pebbles and deck slabs (Smashing Rocks, Pieces of Hope), hammered gravel to
+dirt and sand to dust (More Smashing, after removing the dev recipes), compressed cobblestone (I Guess This Works?),
+crafted a stone hoe and grew two oak trees with SquatGrow on dirt set into the deck (A Floating Tree), smelted charcoal
+(Furnace), stored the inventory clutter in a chest, cut 25 more string from the first raft's banners, made a cloth mesh,
+an oak sluice and bowls, and ran gravel through the sluice with water from bowls into an iron chest at its funnel: copper,
+tin, lead, osmium and an iron chunk (The Game Changer, A Place To Flow, Sluicing For Life).
+
 Screenshots `04`–`09`: world list, back on the pod, the disconnect from `quests_submit`, the debris crate under water,
-the death screen, standing on the raft. `10`–`13`: the pressure plate, the second raft, the strainer crafted and placed.
+the death screen, standing on the raft. `10`–`13`: the pressure plate, the second raft, the strainer crafted and placed. `14`–`23`: drops on the
+roof, the stone hammer, crouching, the grown tree, the first raft again, the sluice and the iron chunk.
