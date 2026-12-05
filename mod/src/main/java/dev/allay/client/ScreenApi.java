@@ -154,36 +154,61 @@ public final class ScreenApi {
         r.register(RpcMethod.<Ctx>builder("keys.press")
                 .scope(Scope.ACT)
                 .need(RpcMethod.Need.CLIENT)
-                .desc("Press a key binding by id (from keys_list) as if the player pressed its key, holding it for `ticks`.")
+                .desc("Press a key binding by id (from keys_list) as if the player pressed its key, holding it for `ticks`. "
+                        + "`times` repeats the press (released as long as held between presses), e.g. crouching over a "
+                        + "sapling 40 times. Returns at once; the presses run over the next ticks.")
                 .params(Schema.object()
                         .req("id", Schema.str(), "Binding id, e.g. 'key.inventory' or a mod's key id")
-                        .opt("ticks", Schema.integer(1, 200, 1), "How long to hold"))
+                        .opt("ticks", Schema.integer(1, 200, 1), "How long to hold each press")
+                        .opt("times", Schema.integer(1, 100, 1), "How many presses"))
                 .handler(c -> {
                     KeyMapping k = findKey(c.p().str("id"));
                     if (Minecraft.getInstance().screen != null && !k.getKeyConflictContext().isActive()) {
                         throw RpcException.failed("key_inactive", "this binding does not work while a screen is open; close it or use screen_key");
                     }
+                    int hold = c.p().integer("ticks", 1, 1, 200), times = c.p().integer("times", 1, 1, 100);
                     k.setDown(true);
                     k.clickCount++;
-                    HELD.put(k, c.p().integer("ticks", 1, 1, 200));
-                    return Json.obj("pressed", k.getName());
+                    HELD.put(k, new Press(hold, times - 1, hold));
+                    return Json.obj("pressed", k.getName(), "times", times, "duration_ticks", hold * (2 * times - 1));
                 }));
     }
 
     // ---- held keys ----------------------------------------------------------------------------------------------
 
-    private static final Map<KeyMapping, Integer> HELD = new ConcurrentHashMap<>();
+    /** A key being pressed: held for {@code hold} ticks, then released as long before each of {@code left} more presses. */
+    private static final class Press {
+        final int hold;
+        int left;
+        int timer;
+        boolean down = true;
 
-    /** Client tick: release held key bindings when their time is up. */
+        Press(int hold, int left, int timer) {
+            this.hold = hold;
+            this.left = left;
+            this.timer = timer;
+        }
+    }
+
+    private static final Map<KeyMapping, Press> HELD = new ConcurrentHashMap<>();
+
+    /** Client tick: release held key bindings when their time is up, and press repeated ones again. */
     static void tick() {
-        for (Iterator<Map.Entry<KeyMapping, Integer>> it = HELD.entrySet().iterator(); it.hasNext(); ) {
+        for (Iterator<Map.Entry<KeyMapping, Press>> it = HELD.entrySet().iterator(); it.hasNext(); ) {
             var e = it.next();
-            int left = e.getValue() - 1;
-            if (left <= 0) {
+            Press pr = e.getValue();
+            if (--pr.timer > 0) continue;
+            if (pr.down) {
                 e.getKey().setDown(false);
-                it.remove();
+                pr.down = false;
+                pr.timer = pr.hold;
+                if (pr.left <= 0) it.remove();
             } else {
-                e.setValue(left);
+                e.getKey().setDown(true);
+                e.getKey().clickCount++;
+                pr.down = true;
+                pr.left--;
+                pr.timer = pr.hold;
             }
         }
     }
