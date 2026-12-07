@@ -251,6 +251,36 @@ public final class ActionGameTests {
                 .await(helper);
     }
 
+    /**
+     * A slab next to a two-block tower: stepping from the slab (feet 0.5 up) onto the tower (1.5 higher) is beyond a
+     * jump, so the route must take the full-block stair beside it. Movement must also count a waypoint on a slab as
+     * reached with the feet on the slab, not only mid-jump.
+     */
+    @GameTest(template = "floor_8", timeoutTicks = 600, batch = "steps")
+    public static void botTakesTheStairNotTheSlabUpATower(GameTestHelper helper) {
+        String name = "AllayStepper";
+        var stone = net.minecraft.world.level.block.Blocks.STONE.defaultBlockState();
+        helper.setBlock(new BlockPos(4, 2, 3), net.minecraft.world.level.block.Blocks.SMOOTH_STONE_SLAB.defaultBlockState());
+        helper.setBlock(new BlockPos(5, 2, 3), stone);
+        helper.setBlock(new BlockPos(5, 3, 3), stone);
+        helper.setBlock(new BlockPos(5, 2, 4), stone);
+        BlockPos start = helper.absolutePos(new BlockPos(2, 2, 3));
+        BlockPos top = helper.absolutePos(new BlockPos(5, 4, 3));
+        BlockPos slab = helper.absolutePos(new BlockPos(4, 3, 3));
+        new Script()
+                .call("bot.spawn", Json.obj("name", name, "pos", vec(start), "game_mode", "survival"), r -> check(r.has("result"), "spawned"))
+                .call("action.move_to", Json.obj("pos", dev.allay.api.Ser.pos(slab), "range", 0, "actor", name), r -> {
+                    var o = result(r);
+                    check(o.get("arrived").getAsBoolean(), "on the slab: " + r);
+                    check(Math.abs(o.getAsJsonObject("pos").get("y").getAsDouble() - (slab.getY() - 0.5)) < 0.05, "feet on the slab, not mid-jump: " + r);
+                })
+                .call("action.move_to", Json.obj("pos", dev.allay.api.Ser.pos(top), "range", 0, "actor", name), r -> {
+                    check(r.has("result") && result(r).get("arrived").getAsBoolean(), "up the tower by the stair: " + r);
+                })
+                .call("bot.despawn", Json.obj("name", name), r -> check(result(r).has("despawned"), "despawned"))
+                .await(helper);
+    }
+
     @GameTest(template = "floor_8", timeoutTicks = 400)
     public static void botMethodsValidateInput(GameTestHelper helper) {
         new Script()

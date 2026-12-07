@@ -116,8 +116,9 @@ public final class PathFinder {
                 out.add(new Move(m, base + penalty(m)));
                 continue;
             }
-            // Step up one block (jump): needs headroom above us.
-            if (!diag && passable(p.above(2)) && standable(m.above())) {
+            // Step up one block (jump): needs headroom above us, and a jump only lifts the feet about 1.25 blocks, so
+            // not from a low block (slab, campfire) onto a full block a whole step higher.
+            if (!diag && passable(p.above(2)) && standable(m.above()) && (inWater || floor(m.above()) - floor(p) <= 1.2)) {
                 out.add(new Move(m.above(), base + 1.0 + penalty(m.above())));
                 continue;
             }
@@ -208,6 +209,16 @@ public final class PathFinder {
         if (below == null || hazard(below)) return false;
         VoxelShape shape = below.getCollisionShape(level, p.below());
         return !shape.isEmpty() && shape.max(net.minecraft.core.Direction.Axis.Y) <= 1.0;
+    }
+
+    /** Height the feet rest at when standing at {@code p}: the collision top of the block under it. */
+    double floor(BlockPos p) {
+        BlockState below = state(p.below());
+        if (below == null) return p.getY();
+        VoxelShape shape = below.getCollisionShape(level, p.below());
+        if (shape.isEmpty()) return p.getY();
+        double top = shape.max(net.minecraft.core.Direction.Axis.Y);
+        return top < 1.0 ? p.getY() - 1 + top : p.getY();
     }
 
     /** A block whose collision top is at most half a block up (bottom slab, trapdoor, carpet). */

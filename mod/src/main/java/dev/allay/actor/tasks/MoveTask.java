@@ -112,17 +112,24 @@ public final class MoveTask implements TaskRunner.Task {
         return path == null ? "planning" : "waypoint " + idx + "/" + path.size() + ", distance " + Ser.round(Math.sqrt(bestDist));
     }
 
+    /** The block the feet are in, or the one above when standing on something lower than a full block (a slab's own block). */
+    private BlockPos feetNode() {
+        BlockPos b = a.player().blockPosition();
+        var level = a.level();
+        return level.isLoaded(b) && !level.getBlockState(b).getCollisionShape(level, b).isEmpty() ? b.above() : b;
+    }
+
     public boolean atGoal() {
-        return goal.test(a.player().blockPosition());
+        return goal.test(feetNode());
     }
 
     private void plan() {
         Player p = a.player();
-        PathFinder.Result r = PathFinder.find(a.level(), p.blockPosition(), goal, target, maxNodes);
+        PathFinder.Result r = PathFinder.find(a.level(), feetNode(), goal, target, maxNodes);
         if (!r.complete() && fallbackGoal != null) {
             goal = fallbackGoal;
             fallbackGoal = null;
-            r = PathFinder.find(a.level(), p.blockPosition(), goal, target, maxNodes);
+            r = PathFinder.find(a.level(), feetNode(), goal, target, maxNodes);
         }
         if (r.path().isEmpty() && !r.complete()) {
             JsonObject data = new JsonObject();
@@ -136,7 +143,7 @@ public final class MoveTask implements TaskRunner.Task {
             // Partial path: only keep going while each new plan ends meaningfully closer to the target.
             BlockPos end = r.path().get(r.path().size() - 1);
             double endDist = Math.sqrt(end.distSqr(target));
-            if (endDist >= lastPartialEnd - 1.0 || end.equals(p.blockPosition())) {
+            if (endDist >= lastPartialEnd - 1.0 || end.equals(feetNode())) {
                 a.stopMoving();
                 JsonObject data = new JsonObject();
                 data.addProperty("reason", "unreachable");
@@ -165,7 +172,16 @@ public final class MoveTask implements TaskRunner.Task {
             throw RpcException.failed("screen_opened", "stopped: the screen '" + screen + "' opened near "
                     + p.blockPosition().toShortString() + "; read it with screen_get");
         }
-        if (atGoal()) return done();
+        if (atGoal()) {
+            // Arriving by a jump (onto a slab, up a step): land before reporting, so the reported position is where
+            // the agent stands and the next action does not start in mid-air.
+            if (!p.onGround() && !p.isInWater() && !p.onClimbable() && !p.getAbilities().flying && landWait++ < 20) {
+                a.stopMoving();
+                return null;
+            }
+            return done();
+        }
+        landWait = 0;
         if (path == null) plan();
 
         Vec3 pos = p.position();
@@ -175,7 +191,7 @@ public final class MoveTask implements TaskRunner.Task {
             double dx = w.getX() + 0.5 - pos.x, dz = w.getZ() + 0.5 - pos.z;
             // Feet may be up to a block above the waypoint (slabs, falling), but not below it: a swimmer 0.9 under the
             // surface spot has not arrived and must keep swimming up.
-            double dy = pos.y - w.getY();
+            double dy = pos.y - floorY(w);
             if (dx * dx + dz * dz < 0.35 * 0.35 && dy > -0.4 && dy < 1.1) {
                 idx++;
                 lastProgress = tick;
@@ -201,7 +217,7 @@ public final class MoveTask implements TaskRunner.Task {
         double dx = w.getX() + 0.5 - pos.x, dz = w.getZ() + 0.5 - pos.z;
         float yaw = (float) (Mth.atan2(dz, dx) * (180F / Math.PI)) - 90F;
         a.setRotation(Mth.wrapDegrees(yaw), 0);
-        boolean up = w.getY() > pos.y + 0.4;
+        boolean up = floorY(w) > pos.y + 0.4;
         boolean jump = (up && (p.onGround() || p.isInWater() || p.onClimbable()))
                 || (p.horizontalCollision && p.onGround())
                 || (p.isInWater() && w.getY() >= pos.y - 0.2);
@@ -212,12 +228,30 @@ public final class MoveTask implements TaskRunner.Task {
         return null;
     }
 
+    /**
+     * Where feet rest at a waypoint: the top of what is under it. A slab, campfire or trapdoor tops out below the waypoint's
+     * own block, so judging by the block alone, a player standing on one never "reached" it (only mid-jump).
+     */
+    private double floorY(BlockPos w) {
+        var level = a.level();
+        BlockPos b = w.below();
+        if (!level.isLoaded(b)) return w.getY();
+        var shape = level.getBlockState(b).getCollisionShape(level, b);
+        if (shape.isEmpty()) return w.getY();
+        double top = shape.max(net.minecraft.core.Direction.Axis.Y);
+        return top < 1.0 ? b.getY() + top : w.getY();
+    }
+
+    private int landWait;
+
     private void replan(String why) {
         if (++repaths > 6) {
             JsonObject data = dev.allay.bridge.Json.obj("reason", "stuck");
             underwaterWarning(a.player(), data);
+            String next = path != null && idx < path.size() ? path.get(idx).toShortString() : null;
+            if (next != null) data.add("next_waypoint", Ser.pos(path.get(idx)));
             throw new RpcException(RpcException.ACTION_FAILED, "movement got stuck (" + why + ") near "
-                    + a.player().blockPosition().toShortString(), data);
+                    + a.player().blockPosition().toShortString() + (next == null ? "" : ", could not reach " + next), data);
         }
         a.stopMoving();
         path = null;
@@ -228,7 +262,7 @@ public final class MoveTask implements TaskRunner.Task {
         JsonObject o = new JsonObject();
         o.addProperty("arrived", atGoal());
         o.add("pos", Ser.vec(a.player().position()));
-        o.addProperty("distance_to_target", Ser.round(Math.sqrt(a.player().blockPosition().distSqr(target))));
+        o.addProperty("distance_to_target", Ser.round(Math.sqrt(feetNode().distSqr(target))));
         if (!atGoal()) o.addProperty("note", "stopped at the closest reachable point");
         underwaterWarning(a.player(), o);
         o.addProperty("ticks", ticks);
