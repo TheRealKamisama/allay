@@ -114,6 +114,20 @@ public final class RecipeIndex {
                     if (rl != null && BuiltInRegistries.ITEM.containsKey(rl) && !s.equals("minecraft:air")) {
                         (out ? outs : ins).add(rl.toString());
                     }
+                } else if (!out && e.getKey().equals("tag") && v.isJsonPrimitive() && v.getAsJsonPrimitive().isString()) {
+                    // Modded recipes often list inputs as {"tag": ..., "count": n} in their own fields (FTB Stuff's jar):
+                    // index every item of the tag, so recipes.uses finds them.
+                    ResourceLocation rl = ResourceLocation.tryParse(v.getAsString().replaceFirst("^#", ""));
+                    if (rl != null) {
+                        var tag = BuiltInRegistries.ITEM.getTag(net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ITEM, rl));
+                        if (tag.isPresent()) {
+                            int n = 0;
+                            for (var holder : tag.get()) {
+                                if (n++ >= 64) break;
+                                ins.add(BuiltInRegistries.ITEM.getKey(holder.value()).toString());
+                            }
+                        }
+                    }
                 } else {
                     collectIds(v, out, outs, ins);
                 }
@@ -158,7 +172,8 @@ public final class RecipeIndex {
         if (!res.isEmpty()) {
             o.add("result", dev.allay.bridge.Json.obj("id", Ser.id(res), "count", res.getCount()));
         } else if (!e.outputs().isEmpty()) {
-            o.add("result", dev.allay.bridge.Json.obj("id", e.outputs().iterator().next(), "count", 1));
+            String first = e.outputs().iterator().next();
+            o.add("result", dev.allay.bridge.Json.obj("id", first, "count", e.json() == null ? 1 : outputCount(e.json(), first, false)));
             if (e.outputs().size() > 1) o.add("outputs", dev.allay.bridge.Json.strings(e.outputs()));
         }
         JsonArray ings = new JsonArray();
@@ -171,9 +186,48 @@ public final class RecipeIndex {
             // custom ingredient failure; data still has the details
         }
         o.add("ingredients", ings);
+        if (ings.isEmpty() && !e.inputs().isEmpty()) {
+            // A modded recipe with its own input fields: name what it takes (amounts are in data, detail=true).
+            JsonArray in = new JsonArray();
+            int n = 0;
+            for (String id : e.inputs()) {
+                if (n++ >= 8) break;
+                in.add(id);
+            }
+            o.add("inputs", in);
+            if (e.inputs().size() > 8) o.addProperty("more_inputs", e.inputs().size() - 8);
+        }
         if (r instanceof ShapedRecipe sr) o.add("grid", dev.allay.bridge.Json.obj("w", sr.getWidth(), "h", sr.getHeight()));
         if (detail && e.json() != null) o.add("data", e.json());
         return o;
+    }
+
+    /** The count next to {@code id} under an output-like key in modded recipe JSON ({"results": [{"id": ..., "count": 9}]}); 1 if none. */
+    static int outputCount(JsonElement el, String id, boolean underOutput) {
+        if (el.isJsonArray()) {
+            for (JsonElement x : el.getAsJsonArray()) {
+                int n = outputCount(x, id, underOutput);
+                if (n > 1) return n;
+            }
+        } else if (el.isJsonObject()) {
+            JsonObject o = el.getAsJsonObject();
+            if (underOutput && o.has("count") && o.get("count").isJsonPrimitive()) {
+                for (String k : new String[] {"id", "item"}) {
+                    if (o.has(k) && o.get(k).isJsonPrimitive() && o.get(k).getAsString().equals(id)) {
+                        try {
+                            return Math.max(1, o.get("count").getAsInt());
+                        } catch (NumberFormatException ex) {
+                            return 1;
+                        }
+                    }
+                }
+            }
+            for (Map.Entry<String, JsonElement> e : o.entrySet()) {
+                int n = outputCount(e.getValue(), id, underOutput || OUTPUT_KEY.matcher(e.getKey()).matches());
+                if (n > 1) return n;
+            }
+        }
+        return 1;
     }
 
     private static JsonObject ingredient(Ingredient ing) {
