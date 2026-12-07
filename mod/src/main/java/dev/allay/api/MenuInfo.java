@@ -60,26 +60,39 @@ public final class MenuInfo {
         var adapter = dev.allay.adapters.Adapters.forMenu(typeId(menu));
         JsonArray slots = new JsonArray();
         int emptyMachine = 0;
+        boolean ghost = false, display = false;
         for (int i = 0; i < menu.slots.size(); i++) {
             Slot s = menu.slots.get(i);
             boolean player = s.container instanceof Inventory;
             ItemStack st = s.getItem();
             if (st.isEmpty()) {
-                if (!player) emptyMachine++;
+                if (!player && s.isActive() && slotKind(s) == null) emptyMachine++;
                 continue;
             }
             if (player && !detail && open) continue;
+            if (!player && !s.isActive()) continue; // a slot of another mode or tab, not shown now
             JsonObject so = Ser.item(st, detail, p.level().registryAccess());
             so.addProperty("slot", i);
             if (player) so.addProperty("inv_index", s.getContainerSlot());
-            String kind = s.getClass().getSimpleName();
+            String kind = player ? null : slotKind(s);
             String role = adapter != null && !player ? dev.allay.adapters.Adapters.slotRole(adapter, i) : null;
             if (role != null) so.addProperty("role", role);
-            else if (kind.contains("Result") || kind.contains("Output")) so.addProperty("kind", "output");
+            else if (kind != null) so.addProperty("kind", kind);
+            if ("ghost".equals(kind)) ghost = true;
+            if ("display".equals(kind)) {
+                display = true;
+                so.remove("count");
+            }
             slots.add(so);
         }
         o.add("slots", slots);
         if (open) o.addProperty("empty_menu_slots", emptyMachine);
+        if (ghost || display) {
+            o.addProperty("slot_note", (ghost ? "kind=ghost slots hold a copy, not items: click one while carrying an item to "
+                    + "set it (filters, pattern inputs), click it empty-handed to clear it. " : "")
+                    + (display ? "kind=display slots only show what a terminal lists (no real amounts); "
+                    + "for an AE2 network use ae2_terminal." : ""));
+        }
         if (!menu.getCarried().isEmpty()) o.add("carried", Ser.item(menu.getCarried(), false, null));
 
         JsonArray data = new JsonArray();
@@ -98,6 +111,21 @@ public final class MenuInfo {
             o.addProperty("data_note", "Synced integers of this menu (progress, fuel, energy ...). Meaning is mod-specific; watch how they change.");
         }
         return o;
+    }
+
+    /**
+     * ghost (filter/pattern slots that hold a copy), display (client-side views of a storage network), output, or
+     * null: judged by the slot class and its superclasses, since mods name them consistently.
+     */
+    static @Nullable String slotKind(Slot s) {
+        String out = null;
+        for (Class<?> c = s.getClass(); c != null && c != Slot.class; c = c.getSuperclass()) {
+            String n = c.getSimpleName();
+            if (n.contains("Repo") || n.contains("Display") || n.contains("ReadOnly")) return "display";
+            if (n.contains("Fake") || n.contains("Ghost") || n.contains("Phantom") || n.contains("Filter")) return "ghost";
+            if (out == null && (n.contains("Result") || n.contains("Output"))) out = "output";
+        }
+        return out;
     }
 
     public static String typeId(AbstractContainerMenu menu) {
