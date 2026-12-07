@@ -118,14 +118,20 @@ Same instance and world, client relaunched with the fixes from session 1. Screen
 | 52 | Filling a bowl needs a clear ray to a water source; `looking_at` ignores fluids, so a miss looks like nothing at all. Water bowls do not stack, so each pour leaves an empty bowl selected | `player_state` adds `looking_at_fluid` (id, pos, source) | In game |
 | 54 | `craft_plan` for cast iron proposed converting Nautec's cast iron (no recipe), then "gather a cast iron block", never the campfire: only 3 recipes were tried per item, ranked so one-ingredient conversions came first, and an unknown item weighed as little as a block | Storage blocks of the item being made are not gatherable; 8 and 6 tries at the first two levels; missing items the player holds weigh 0.1, unknown ones without a recipe 10 | Unit test + in game (chunks → nuggets → ingot → campfire) |
 | 55 | `menu_store` would not put charcoal into a furnace's fuel slot: the pack smelts charcoal into graphite, and vanilla's shift-click sends anything smeltable to the input slot only | Furnace adapter note says so and points to `menu_transfer` to slot 1 | n/a (vanilla behaviour) |
-| 56 | A hammered drop two blocks away was "unreachable": the deck is fenced by the wreck's campfires, which the pathfinder avoided although they are unlit and harmless | Only lit campfires count as hazards | Compiled |
+| 56 | A hammered drop two blocks away was "unreachable": the deck is fenced by the wreck's campfires, which the pathfinder avoided although they are unlit and harmless | Only lit campfires count as hazards | In game |
 | 57 | **In singleplayer, `actor` was silently ignored**: a bot spawned with `bot_spawn` could not be driven, and `chat_send` with `actor: Alex` spoke as the local player while reporting success | A call naming a bot runs as that bot on the integrated server; an unknown name is an error | In game |
 | 58 | In singleplayer, server-side events (a bot's finished task, messages to a bot) never reached the agent: the server bridge has no WebSocket there | The client bridge relays them | In game |
 | 59 | (Request) Structured data cannot show everything: custom-rendered machines, GUIs without widgets, the look of a build | `screen_screenshot` (MCP image, optional grid) and `screen_pick` (pixel → block/entity/fluid or widget/slot) | In game (chest, iron chest, dirt and sky picked right; slots and a sidebar button in a GUI) |
 | 60 | (Request) In multiplayer the agent could not tell who said what to whom, and every message looked the same | `chat_inbox` and the `MESSAGES` line: sender, whisper/mention, `sender_trust` from config lists the agent cannot edit; `chat_whisper`; instructions to take up only trusted, fitting requests | In game with bots + GameTest |
 | 61 | Nothing could build upward: the tree's logs and a dropped log on the wreck's upper deck were unreachable, although `action_move_to` itself suggested "build up" | `action_pillar` jumps and places blocks underfoot (dirt/cobblestone by default), centres on the block first, stops at a ceiling and names it | GameTest + in game (up 4 blocks through the deck, 10 logs) |
 | 62 | A full block on a slab-height deck cannot be stepped onto (1.5 blocks), and pillaring from a slab is impossible, for agents as for players | `action_pillar` says so; swap the deck slab for a full block first | n/a |
-| 63 | `action_mine` on dirt picked the FTB stone hammer as the best tool, and the hammer turned the dirt into sand | Open: the best-tool choice does not know that hammers transform drops | |
+| 63 | `action_mine` on dirt picked the FTB stone hammer as the best tool, and the hammer turned the dirt into sand | Automatic tool choice skips hammers (any `#…:hammers` tag) unless nothing else is right; then the result says the drops may differ. Naming the hammer (`tool`) still uses it | In game (dirt stays dirt) |
+| 64 | `menu_craft item=campfire` without sticks blamed `ftb:campfire_with_straw`: among recipes that can't be made, it picked the first | Prefers the recipe whose ingredients the inventory covers best, so the error names the recipe the agent meant | In game |
+| 65 | Nothing showed what lay on a campfire or how far it had cooked: a campfire has no menu and no item capability, so the agent needed a screenshot or raw NBT | Built-in campfire adapter: `item_N`, `cook_progress_N`/`cook_total_N`, empty positions left out. The adapter format gained `Items[Slot=2]` selectors, number-array indexes and `when` conditions | Unit test + in game |
+| 66 | The cooked cast iron ingot popped off the campfire and floated 9 blocks away under water; only a wide `world_entities` found it | The campfire adapter's notes warn that results pop out as drops | In game |
+| 67 | Handing items to a player meant finding the slot and calling `action_drop` once per item. Thrown items fly about 2 blocks, so the first tries missed Alex or fell into the sea | `action_drop item=… count=…` drops from anywhere in the inventory and reports `short_by`; the description says to look at the player from close by | In game |
+| 68 | In singleplayer the agent's own whisper to a bot came back to it as a MESSAGES alert (`chat_to_bot` relayed from the integrated server) | The relay skips `chat_to_bot` events sent by the local player | In game |
+| 69 | (Agent mistake) I placed dirt "at" a position, got `occupied by ironchest:iron_chest`, and still ran `action_mine` on it: the chest broke (it was empty). Agents chain calls; a refused place should stop the chain | Not changed: a client cannot see a chest's contents to warn about it. Check results before chaining destructive steps | n/a |
 | 53 | `action_place` once failed with `no_support` on top of a closed trapdoor right after a world load; the same call worked later | Not reproduced | |
 | 28 | `action_use_item` holds for 40 ticks by default; Simple Tomb's grave key needs 86 to teleport | None needed: `hold_ticks` exists. Found by reading the item's code, which an agent can't do | n/a |
 
@@ -157,3 +163,24 @@ tin, lead, osmium and an iron chunk (The Game Changer, A Place To Flow, Sluicing
 Screenshots `04`–`09`: world list, back on the pod, the disconnect from `quests_submit`, the debris crate under water,
 the death screen, standing on the raft. `10`–`13`: the pressure plate, the second raft, the strainer crafted and placed. `14`–`23`: drops on the
 roof, the stone hammer, crouching, the grown tree, the first raft again, the sluice and the iron chunk.
+
+### Session 3: A Slow Burn, chat and vision
+
+The sluice gave 19 iron chunks from 42 gravel. They smelted into nuggets, and two crafts made 2 iron ingots. The logs
+the campfire needed were above the wreck's upper deck, out of reach, so `action_pillar` was added (#61): two
+blocks to reach the deck slab, mine the slab, two more blocks, then `action_mine_many` took 10 oak logs from the
+canopy. Getting back down meant mining the pillar out from the top. A crafted campfire started lit (Bonfire Lit). An
+iron ingot on it cooked in 30 s into a cast iron ingot, which popped off the deck into the sea and was fished back
+with `action_collect_items` (#66). A Slow Burn was claimed (iron cluster, XP).
+
+Multiplayer, played with a test bot, Alex, trusted in the client config. Earlier Alex had asked in a whisper for 4
+oak logs. That request fits the goal of a friendly co-op base and costs little, so the agent took it up: it dropped
+logs toward Alex until Alex held 5, then said so. My first "here are your logs" whisper went out before the logs had
+arrived, a lesson for agents: confirm before you report. Alex then asked in a whisper for the cast iron ingot and,
+in public chat, for the iron chest's contents. The MESSAGES alert showed both, each marked `[trusted ...]`. The agent
+declined both politely: they cost the user's own progress, and trusted means "may be helped", not "must be obeyed".
+
+The screenshot fallback helped twice: once to see the deck layout from above (the pillar, the furnace through the
+hole), once to check that the ingot lay on the lit campfire before the adapter existed (#65).
+
+Screenshots `24`–`25`: on the upper deck at night, the cast iron ingot.
