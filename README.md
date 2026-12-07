@@ -86,8 +86,8 @@ Point `ALLAY_CONFIG` at it, or keep it in the working directory.
 ## Machine adapters
 
 `menu_get` and `world_inspect` work on any machine, but a mod's raw numbers ("data[2] = 120") carry no names.
-An adapter is a small JSON file that names them. Allay ships adapters for vanilla furnaces and the brewing
-stand. Put your own in `config/allaymcp/adapters/*.json`, then run `adapters_list` with `reload: true`:
+An adapter is a small JSON file that names them. Allay ships adapters for vanilla furnaces, the brewing
+stand, campfires and the FTB water strainer. Put your own in `config/allaymcp/adapters/*.json`, then run `adapters_list` with `reload: true`:
 
 ```json
 {
@@ -102,6 +102,9 @@ stand. Put your own in `config/allaymcp/adapters/*.json`, then run `adapters_lis
 ```
 
 Patterns may end in `:*` to match a whole namespace. A file may contain one adapter or an array of them.
+NBT paths index lists and number arrays (`Items[0]`, `CookingTimes[2]`) or pick the list element with a given key
+(`Items[Slot=2].id`). A field may also be `{"path": "CookingTimes[2]", "when": "Items[Slot=2]"}`, shown only while
+the `when` path exists.
 
 ## Security & fair play
 

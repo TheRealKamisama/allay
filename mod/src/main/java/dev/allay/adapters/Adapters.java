@@ -40,7 +40,8 @@ import org.slf4j.LoggerFactory;
  */
 public final class Adapters {
     private static final Logger LOG = LoggerFactory.getLogger("allaymcp/adapters");
-    private static final List<String> BUILTIN = List.of("vanilla_furnaces", "vanilla_brewing_stand", "ftbstuff_water_strainer");
+    private static final List<String> BUILTIN = List.of("vanilla_furnaces", "vanilla_brewing_stand", "vanilla_campfires",
+            "ftbstuff_water_strainer");
 
     public record Adapter(String id, List<String> blocks, List<String> menus, JsonObject slots, JsonObject data, JsonObject nbt,
                           String notes, String origin) {
@@ -101,7 +102,7 @@ public final class Adapters {
         if (!errs.isEmpty()) LOG.warn("Adapter problems: {}", errs);
     }
 
-    private static Adapter parse(JsonElement e, String origin) {
+    static Adapter parse(JsonElement e, String origin) {
         JsonObject o = e.getAsJsonObject();
         if (!o.has("id")) throw new IllegalArgumentException("adapter needs an 'id'");
         return new Adapter(o.get("id").getAsString(), strings(o, "blocks"), strings(o, "menus"), obj(o, "slots"), obj(o, "data"),
@@ -147,11 +148,24 @@ public final class Adapters {
         return e == null ? null : e.getAsString();
     }
 
-    /** Named NBT fields: each value is a path like {@code Energy.stored} or {@code Items[0].id}. */
+    /**
+     * Named NBT fields. Each value is a path like {@code Energy.stored}, {@code Items[0].id} or {@code Items[Slot=2].id}
+     * (the list element whose {@code Slot} is 2), or {@code {"path": ..., "when": <path>}} to show the field only while
+     * another path exists (a campfire's cook time only while an item lies at that position).
+     */
     public static JsonObject nbtFields(Adapter a, CompoundTag root) {
         JsonObject o = new JsonObject();
         for (Map.Entry<String, JsonElement> e : a.nbt().entrySet()) {
-            Tag t = path(root, e.getValue().getAsString());
+            String pathSpec;
+            if (e.getValue().isJsonObject()) {
+                JsonObject spec = e.getValue().getAsJsonObject();
+                if (!spec.has("path")) continue;
+                if (spec.has("when") && path(root, spec.get("when").getAsString()) == null) continue;
+                pathSpec = spec.get("path").getAsString();
+            } else {
+                pathSpec = e.getValue().getAsString();
+            }
+            Tag t = path(root, pathSpec);
             if (t == null) continue;
             if (t instanceof NumericTag n) o.addProperty(e.getKey(), n.getAsNumber());
             else o.addProperty(e.getKey(), t.getAsString());
@@ -163,21 +177,54 @@ public final class Adapters {
         Tag cur = root;
         for (String part : path.split("\\.")) {
             String name = part;
-            List<Integer> idx = new ArrayList<>();
+            List<String> idx = new ArrayList<>();
             int b = part.indexOf('[');
             if (b >= 0) {
                 name = part.substring(0, b);
-                for (String s : part.substring(b + 1).split("\\[")) idx.add(Integer.parseInt(s.replace("]", "").trim()));
+                for (String s : part.substring(b + 1).split("\\[")) idx.add(s.replace("]", "").trim());
             }
             if (!name.isEmpty()) {
                 if (!(cur instanceof CompoundTag c) || !c.contains(name)) return null;
                 cur = c.get(name);
             }
-            for (int i : idx) {
-                if (!(cur instanceof ListTag l) || i < 0 || i >= l.size()) return null;
+            for (String sel : idx) {
+                int eq = sel.indexOf('=');
+                if (eq > 0) { // [Key=value]: the first compound in the list whose Key reads as value
+                    if (!(cur instanceof ListTag l)) return null;
+                    String key = sel.substring(0, eq).trim(), want = sel.substring(eq + 1).trim();
+                    Tag found = null;
+                    for (Tag el : l) {
+                        if (el instanceof CompoundTag c && c.contains(key) && matchesValue(c.get(key), want)) {
+                            found = el;
+                            break;
+                        }
+                    }
+                    if (found == null) return null;
+                    cur = found;
+                    continue;
+                }
+                int i;
+                try {
+                    i = Integer.parseInt(sel);
+                } catch (NumberFormatException ex) {
+                    return null;
+                }
+                // Lists and number arrays alike (a campfire's CookingTimes is an int array).
+                if (!(cur instanceof net.minecraft.nbt.CollectionTag<?> l) || i < 0 || i >= l.size()) return null;
                 cur = l.get(i);
             }
         }
         return cur;
+    }
+
+    private static boolean matchesValue(Tag t, String want) {
+        if (t instanceof NumericTag n) {
+            try {
+                return n.getAsDouble() == Double.parseDouble(want);
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+        return t.getAsString().equals(want);
     }
 }

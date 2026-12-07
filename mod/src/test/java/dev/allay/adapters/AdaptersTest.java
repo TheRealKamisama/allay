@@ -45,4 +45,34 @@ class AdaptersTest {
         assertEquals(1234, fields.get("energy").getAsInt());
         assertEquals("minecraft:iron_ore", fields.get("first").getAsString());
     }
+
+    @Test
+    void readsIndexesOfNumberArrays() {
+        CompoundTag root = new CompoundTag();
+        root.put("CookingTimes", new net.minecraft.nbt.IntArrayTag(new int[] {140, 0, 0, 0}));
+        assertEquals("140", Adapters.path(root, "CookingTimes[0]").getAsString());
+        assertNull(Adapters.path(root, "CookingTimes[4]"));
+    }
+
+    @Test
+    void selectsListElementsByKeyAndHidesFieldsWithoutTheirItem() {
+        CompoundTag root = new CompoundTag();
+        net.minecraft.nbt.ListTag items = new net.minecraft.nbt.ListTag();
+        CompoundTag cod = new CompoundTag();
+        cod.putByte("Slot", (byte) 2);
+        cod.putString("id", "minecraft:cod");
+        items.add(cod);
+        root.put("Items", items);
+        root.put("CookingTimes", new net.minecraft.nbt.IntArrayTag(new int[] {600, 0, 40, 0}));
+        assertEquals("minecraft:cod", Adapters.path(root, "Items[Slot=2].id").getAsString());
+        assertNull(Adapters.path(root, "Items[Slot=0].id"));
+        var a = Adapters.parse(com.google.gson.JsonParser.parseString("""
+                {"id": "t", "nbt": {"item_2": "Items[Slot=2].id",
+                  "cook_0": {"path": "CookingTimes[0]", "when": "Items[Slot=0]"},
+                  "cook_2": {"path": "CookingTimes[2]", "when": "Items[Slot=2]"}}}"""), "test");
+        var f = Adapters.nbtFields(a, root);
+        assertEquals("minecraft:cod", f.get("item_2").getAsString());
+        assertEquals(40, f.get("cook_2").getAsInt());
+        assertNull(f.get("cook_0"));
+    }
 }

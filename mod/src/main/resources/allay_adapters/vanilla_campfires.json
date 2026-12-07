@@ -1,0 +1,46 @@
+{
+  "id": "minecraft:campfires",
+  "blocks": [
+    "minecraft:campfire",
+    "minecraft:soul_campfire"
+  ],
+  "nbt": {
+    "item_0": "Items[Slot=0].id",
+    "cook_progress_0": {
+      "path": "CookingTimes[0]",
+      "when": "Items[Slot=0]"
+    },
+    "cook_total_0": {
+      "path": "CookingTotalTimes[0]",
+      "when": "Items[Slot=0]"
+    },
+    "item_1": "Items[Slot=1].id",
+    "cook_progress_1": {
+      "path": "CookingTimes[1]",
+      "when": "Items[Slot=1]"
+    },
+    "cook_total_1": {
+      "path": "CookingTotalTimes[1]",
+      "when": "Items[Slot=1]"
+    },
+    "item_2": "Items[Slot=2].id",
+    "cook_progress_2": {
+      "path": "CookingTimes[2]",
+      "when": "Items[Slot=2]"
+    },
+    "cook_total_2": {
+      "path": "CookingTotalTimes[2]",
+      "when": "Items[Slot=2]"
+    },
+    "item_3": "Items[Slot=3].id",
+    "cook_progress_3": {
+      "path": "CookingTimes[3]",
+      "when": "Items[Slot=3]"
+    },
+    "cook_total_3": {
+      "path": "CookingTotalTimes[3]",
+      "when": "Items[Slot=3]"
+    }
+  },
+  "notes": "Cooks up to 4 items at once (positions 0-3), only while lit: put one on with action_use_block (item = what to cook). item_N is what lies at position N, and cook_progress_N counts up to cook_total_N (600 ticks = 30 s for vanilla food); empty positions are left out. Finished items pop out as dropped items and can roll off a ledge or float away in water: stand by and pick them up with action_collect_items. A campfire placed by a player starts lit; an unlit one needs flint and steel or a fire charge."
+}
