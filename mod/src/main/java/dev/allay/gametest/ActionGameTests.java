@@ -199,6 +199,44 @@ public final class ActionGameTests {
                 .await(helper);
     }
 
+    /** menu.store and menu.take_all report what moved once the server answered (modded menus move only server-side). */
+    @GameTest(template = "floor_8", timeoutTicks = 400, batch = "chest")
+    public static void botStoresIntoAChestAndTakesBack(GameTestHelper helper) {
+        String name = "AllayTestChest";
+        BlockPos start = helper.absolutePos(new BlockPos(2, 2, 2));
+        BlockPos chest = helper.absolutePos(new BlockPos(4, 2, 2));
+        new Script()
+                .run("chest", () -> helper.getLevel().setBlockAndUpdate(chest, net.minecraft.world.level.block.Blocks.CHEST.defaultBlockState()))
+                .call("bot.spawn", Json.obj("name", name, "pos", vec(start), "game_mode", "survival"), r -> check(r.has("result"), "spawned"))
+                .run("items", () -> {
+                    ServerPlayer p = bot(helper, name);
+                    p.getInventory().clearContent();
+                    p.getInventory().setItem(0, new ItemStack(Items.COBBLESTONE, 64));
+                    p.getInventory().setItem(5, new ItemStack(Items.COBBLESTONE, 10));
+                    p.getInventory().setItem(20, new ItemStack(Items.DIRT, 3));
+                })
+                .call("action.use_block", Json.obj("pos", pos(chest), "actor", name), r -> check(r.has("result"), "opened: " + r))
+                .call("menu.store", Json.obj("items", List.of("cobblestone"), "actor", name), r -> {
+                    var o = result(r);
+                    check(o.get("stacks_stored").getAsInt() == 2 && !o.has("stacks_left"), "2 stacks stored: " + o);
+                    check(o.getAsJsonObject("inventory_change").get("minecraft:cobblestone").getAsInt() == -74, "74 cobblestone gone: " + o);
+                })
+                .run("in the chest", () -> {
+                    var be = (net.minecraft.world.level.block.entity.ChestBlockEntity) helper.getLevel().getBlockEntity(chest);
+                    int n = 0;
+                    for (int i = 0; i < be.getContainerSize(); i++) if (be.getItem(i).is(Items.COBBLESTONE)) n += be.getItem(i).getCount();
+                    check(n == 74, "74 cobblestone in the chest, got " + n);
+                    check(bot(helper, name).getInventory().countItem(Items.DIRT) == 3, "dirt stays");
+                })
+                .call("menu.take_all", Json.obj("actor", name), r -> {
+                    var o = result(r);
+                    check(o.get("slots_emptied").getAsInt() == 2, "2 slots emptied: " + o);
+                })
+                .run("back", () -> check(bot(helper, name).getInventory().countItem(Items.COBBLESTONE) == 74, "74 cobblestone back"))
+                .call("bot.despawn", Json.obj("name", name), r -> check(result(r).has("despawned"), "despawned"))
+                .await(helper);
+    }
+
     @GameTest(template = "floor_8", timeoutTicks = 400, batch = "chat")
     public static void botsWhisperAndNameEachOther(GameTestHelper helper) {
         String a = "AllayTalkA", b = "AllayTalkB";

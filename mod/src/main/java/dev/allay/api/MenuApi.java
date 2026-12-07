@@ -3,6 +3,7 @@ package dev.allay.api;
 import com.google.gson.JsonObject;
 import dev.allay.actor.Actor;
 import dev.allay.actor.tasks.CraftTask;
+import dev.allay.actor.tasks.MenuSettleTask;
 import dev.allay.bridge.Json;
 import dev.allay.bridge.RpcException;
 import dev.allay.bridge.RpcMethod;
@@ -131,7 +132,9 @@ public final class MenuApi {
         if (menu.getSlot(from).getItem().isEmpty()) throw RpcException.failed("empty_slot", "slot " + from + " is empty");
         if (!menu.getCarried().isEmpty()) throw RpcException.failed("cursor_busy", "the cursor holds an item; put it somewhere first (menu_click)");
         if (!c.p().has("to")) {
-            a.clickSlot(from, 0, ClickType.QUICK_MOVE);
+            // Shift-click: some menus move only on the server, so report once its answer has arrived.
+            return ActionApi.start(c, new MenuSettleTask(a, "menu_transfer", () -> a.clickSlot(from, 0, ClickType.QUICK_MOVE),
+                    () -> MenuInfo.describe(p, false)), 10);
         } else {
             int to = c.p().integer("to");
             if (to < 0 || to >= menu.slots.size()) throw RpcException.invalidParams("bad 'to' slot");
@@ -155,22 +158,27 @@ public final class MenuApi {
         if (!menu.getCarried().isEmpty()) throw RpcException.failed("cursor_busy", "the cursor holds an item; put it somewhere first (menu_click)");
         var want = Lookup.items(c.p().strings("items"));
         var before = dev.allay.actor.Inv.counts(p);
-        int moved = 0, left = 0;
-        for (int i = 0; i < menu.slots.size(); i++) {
-            var slot = menu.getSlot(i);
-            if (!(slot.container instanceof net.minecraft.world.entity.player.Inventory) || !slot.hasItem() || !want.test(slot.getItem())) continue;
-            a.clickSlot(i, 0, ClickType.QUICK_MOVE);
-            if (slot.hasItem() && want.test(slot.getItem())) left++;
-            else moved++;
-        }
-        JsonObject o = new JsonObject();
-        o.addProperty("stacks_stored", moved);
-        if (left > 0) {
-            o.addProperty("stacks_left", left);
-            o.addProperty("note", "the container is full or does not accept these items");
-        }
-        o.add("inventory_change", dev.allay.actor.Inv.diff(before, dev.allay.actor.Inv.counts(p)));
-        return o;
+        java.util.List<Integer> clicked = new java.util.ArrayList<>();
+        Runnable clicks = () -> {
+            for (int i = 0; i < menu.slots.size(); i++) {
+                var slot = menu.getSlot(i);
+                if (!(slot.container instanceof net.minecraft.world.entity.player.Inventory) || !slot.hasItem() || !want.test(slot.getItem())) continue;
+                clicked.add(i);
+                a.clickSlot(i, 0, ClickType.QUICK_MOVE);
+            }
+        };
+        return ActionApi.start(c, new MenuSettleTask(a, "menu_store", clicks, () -> {
+            int left = 0;
+            for (int i : clicked) if (i < menu.slots.size() && menu.getSlot(i).hasItem() && want.test(menu.getSlot(i).getItem())) left++;
+            JsonObject o = new JsonObject();
+            o.addProperty("stacks_stored", clicked.size() - left);
+            if (left > 0) {
+                o.addProperty("stacks_left", left);
+                o.addProperty("note", "the container is full or does not accept these items");
+            }
+            o.add("inventory_change", dev.allay.actor.Inv.diff(before, dev.allay.actor.Inv.counts(p)));
+            return o;
+        }), 10);
     }
 
     static Object takeAll(Ctx c) {
@@ -182,22 +190,27 @@ public final class MenuApi {
         java.util.function.Predicate<net.minecraft.world.item.ItemStack> want = c.p().has("items")
                 ? Lookup.items(c.p().strings("items")) : st -> true;
         var before = dev.allay.actor.Inv.counts(p);
-        int moved = 0, left = 0;
-        for (int i = 0; i < menu.slots.size(); i++) {
-            var slot = menu.getSlot(i);
-            // Container slots only; never a crafting result (shift-clicking one crafts).
-            if (slot.container instanceof net.minecraft.world.entity.player.Inventory
-                    || slot instanceof net.minecraft.world.inventory.ResultSlot || !slot.hasItem() || !want.test(slot.getItem())) continue;
-            a.clickSlot(i, 0, ClickType.QUICK_MOVE);
-            if (slot.hasItem() && want.test(slot.getItem())) left++;
-            else moved++;
-        }
-        JsonObject o = new JsonObject();
-        o.addProperty("slots_emptied", moved);
-        if (left > 0) o.addProperty("slots_left", left);
-        o.add("inventory_change", dev.allay.actor.Inv.diff(before, dev.allay.actor.Inv.counts(p)));
-        if (left > 0) o.addProperty("note", "the inventory is full");
-        return o;
+        java.util.List<Integer> clicked = new java.util.ArrayList<>();
+        Runnable clicks = () -> {
+            for (int i = 0; i < menu.slots.size(); i++) {
+                var slot = menu.getSlot(i);
+                // Container slots only; never a crafting result (shift-clicking one crafts).
+                if (slot.container instanceof net.minecraft.world.entity.player.Inventory
+                        || slot instanceof net.minecraft.world.inventory.ResultSlot || !slot.hasItem() || !want.test(slot.getItem())) continue;
+                clicked.add(i);
+                a.clickSlot(i, 0, ClickType.QUICK_MOVE);
+            }
+        };
+        return ActionApi.start(c, new MenuSettleTask(a, "menu_take_all", clicks, () -> {
+            int left = 0;
+            for (int i : clicked) if (i < menu.slots.size() && menu.getSlot(i).hasItem() && want.test(menu.getSlot(i).getItem())) left++;
+            JsonObject o = new JsonObject();
+            o.addProperty("slots_emptied", clicked.size() - left);
+            if (left > 0) o.addProperty("slots_left", left);
+            o.add("inventory_change", dev.allay.actor.Inv.diff(before, dev.allay.actor.Inv.counts(p)));
+            if (left > 0) o.addProperty("note", "the inventory is full");
+            return o;
+        }), 10);
     }
 
     @SuppressWarnings("unchecked")
