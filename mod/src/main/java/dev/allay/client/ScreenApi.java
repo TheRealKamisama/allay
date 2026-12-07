@@ -68,11 +68,13 @@ public final class ScreenApi {
                 .need(RpcMethod.Need.CLIENT)
                 .desc("Click in the open screen at GUI coordinates, or on a widget by its index (the 'i' field of "
                         + "screen_get). For list rows click their click_x/click_y. "
-                        + "For item slots prefer menu_click (it supports shift-click via type=quick_move).")
+                        + "For item slots prefer menu_click (it supports shift-click via type=quick_move); use slot=<menu slot> "
+                        + "here when a plain menu_click does nothing, as on ghost/filter/pattern slots that the mod's screen handles.")
                 .params(Schema.object()
                         .opt("x", Schema.number(), "GUI x")
                         .opt("y", Schema.number(), "GUI y")
                         .opt("widget", Schema.integer(0, 999, 0), "Widget index: the 'i' from screen_get (instead of x/y)")
+                        .opt("slot", Schema.integer(0, 9999, 0), "Menu slot index (menu_get): click its middle (instead of x/y)")
                         .opt("button", Schema.integer(0, 2, 0), "0 left, 1 right, 2 middle"))
                 .handler(ScreenApi::click));
 
@@ -361,11 +363,24 @@ public final class ScreenApi {
             if (!w.active || !w.visible) throw RpcException.failed("widget_disabled", "widget " + i + " is disabled or hidden");
             x = w.getX() + w.getWidth() / 2.0;
             y = w.getY() + w.getHeight() / 2.0;
+        } else if (c.p().has("slot")) {
+            // The middle of a menu slot, clicked through the screen: mod screens handle some slots themselves
+            // (AE2 pattern and filter slots ignore plain container clicks).
+            if (!(s instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?> cs)) {
+                throw RpcException.failed("no_menu_screen", "the open screen has no item slots");
+            }
+            int i = c.p().integer("slot");
+            var slots = cs.getMenu().slots;
+            if (i < 0 || i >= slots.size()) throw RpcException.invalidParams("no slot " + i + " (menu has " + slots.size() + ")");
+            var slot = slots.get(i);
+            if (!slot.isActive()) throw RpcException.failed("slot_hidden", "slot " + i + " is not shown in the current mode/tab");
+            x = cs.getGuiLeft() + slot.x + 8;
+            y = cs.getGuiTop() + slot.y + 8;
         } else if (c.p().has("x") && c.p().has("y")) {
             x = c.p().number("x");
             y = c.p().number("y");
         } else {
-            throw RpcException.invalidParams("give widget or x and y");
+            throw RpcException.invalidParams("give widget, slot, or x and y");
         }
         int button = c.p().integer("button", 0, 0, 2);
         final double fx = x, fy = y;
