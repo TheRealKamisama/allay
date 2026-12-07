@@ -14,6 +14,8 @@ export interface RecipeIngredient {
   tag?: string;
   /** Items consumed by this ingredient slot (default 1). */
   count?: number;
+  /** A tool the crafting grid gives back (the Engineer's Hammer): one serves every craft and remains afterwards. */
+  kept?: boolean;
 }
 
 export interface RecipeView {
@@ -158,7 +160,17 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
     const all = await getRecipes(item);
     // A block (a log, sand) can be mined or found: when its recipes only run into loops or depth, gather it. Not a
     // storage block of what we are making (a cast iron block while making cast iron ingots): nobody finds those.
-    const storage = all.some((r) => r.ingredients.length > 0 && r.ingredients.every((i) => i.items.some((o) => visiting.has(o))));
+    // A storage block is crafted from what we make and crafted back into it; clay, made from clay balls, only turns back
+    // into them in a modded machine, and is dug up.
+    let storage = false;
+    if (all.some((r) => r.type === "minecraft:crafting" && r.ingredients.length > 0 && r.ingredients.every((i) => i.items.some((o) => visiting.has(o))))) {
+      for (const v of visiting) {
+        if ((await getRecipes(v)).some((r) => r.type === "minecraft:crafting" && r.ingredients.some((i) => i.items.includes(item)))) {
+          storage = true;
+          break;
+        }
+      }
+    }
     const block = depth > 0 && !storage && (await isBlock(item));
     if (depth >= req.maxDepth) return addMissing(block ? "gather" : "depth_limit");
     // Drop recipes that need something we're already in the middle of making (block <-> ingot loops).
@@ -210,6 +222,7 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
     if (produced > rest) st.surplus.set(item, (st.surplus.get(item) ?? 0) + produced - rest);
 
     const inputs = new Map<string, number>();
+    const kept = new Set<string>();
     for (const ing of recipe.ingredients) {
       const all = await resolveOptions(ing);
       if (all.length === 0) continue;
@@ -217,11 +230,18 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
       const usable = all.filter((o) => o !== item && !visiting.has(o));
       const options = usable.length > 0 ? usable : all;
       const choice = await chooseOption(options, st, inputs);
+      if (ing.kept) {
+        if (!inputs.has(choice)) inputs.set(choice, 1);
+        kept.add(choice);
+        continue;
+      }
       inputs.set(choice, (inputs.get(choice) ?? 0) + (ing.count ?? 1) * crafts);
     }
 
     const nextVisiting = new Set(visiting).add(item);
     for (const [inItem, inCount] of inputs) await need(st, inItem, inCount, depth + 1, nextVisiting);
+    // Tools the grid gives back are there again for later steps.
+    for (const k of kept) st.surplus.set(k, (st.surplus.get(k) ?? 0) + 1);
 
     let station = SMELTING_TYPES[recipe.type] ?? recipe.type;
     if (recipe.type === "minecraft:crafting") {

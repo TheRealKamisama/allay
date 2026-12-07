@@ -364,6 +364,16 @@ public final class RecipeIndex {
         for (int i = 0; i < Math.min(8, items.length); i++) ids.add(Ser.id(items[i]));
         o.add("items", ids);
         if (items.length > 8) o.addProperty("more", items.length - 8);
+        // A tool the grid gives back (the Engineer's Hammer, a knife): one is enough for any number of crafts.
+        if (items.length > 0 && java.util.Arrays.stream(items).allMatch(RecipeIndex::keptInGrid)) o.addProperty("kept", true);
         return o;
+    }
+
+    private static boolean keptInGrid(ItemStack st) {
+        try {
+            return st.hasCraftingRemainingItem() && ItemStack.isSameItem(st.getCraftingRemainingItem(), st);
+        } catch (RuntimeException ex) {
+            return false; // a mod's remainder logic that needs a real crafting context
+        }
     }
 }

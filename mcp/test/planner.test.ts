@@ -192,4 +192,30 @@ describe("planCraft", () => {
     const copper = await planCraft(src, req("minecraft:copper_ingot"));
     expect(copper.missing.map((m) => m.item)).toEqual(["minecraft:raw_copper"]);
   });
+
+  it("reuses a tool the grid gives back and digs up clay rather than machining it", async () => {
+    const hammerDust = R("m:silver_dust", "minecraft:crafting", ["ie:dust_silver", 1], [["ie:ore_silver"], ["ie:hammer"]], [2, 1]);
+    hammerDust.ingredients[1]!.kept = true;
+    const rs: RecipeView[] = [
+      hammerDust,
+      R("m:hammer", "minecraft:crafting", ["ie:hammer", 1], [["minecraft:iron_ingot"], ["minecraft:string"], ["minecraft:stick"]], [3, 3]),
+      R("m:electrum", "minecraft:smelting", ["ie:ingot_electrum", 1], [["ie:dust_silver"]]),
+      R("m:brick", "minecraft:smelting", ["minecraft:brick", 1], [["minecraft:clay_ball"]]),
+      R("m:clay_ball", "botania:mana_infusion", ["minecraft:clay_ball", 4], [["minecraft:clay"]]),
+      R("m:clay", "minecraft:crafting", ["minecraft:clay", 1], Array(4).fill(["minecraft:clay_ball"]), [2, 2]),
+      R("m:clay_from_dirt", "nc:fluid_infuser", ["minecraft:clay", 1], [["minecraft:dirt"]]),
+    ];
+    const src = {
+      recipesFor: async (item: string) => rs.filter((r) => r.result?.id === item),
+      inventory: async () => [{ id: "ie:hammer", count: 1 }],
+      tagItems: async () => [],
+      isBlock: async (item: string) => ["ie:ore_silver", "minecraft:clay", "minecraft:dirt"].includes(item),
+    };
+    const electrum = await planCraft(src, req("ie:ingot_electrum", 4));
+    expect(electrum.steps.map((s) => s.item)).not.toContain("ie:hammer");
+    expect(electrum.missing.map((m) => [m.item, m.count])).toEqual([["ie:ore_silver", 4]]);
+    const brick = await planCraft(src, req("minecraft:brick", 8));
+    expect(brick.missing.map((m) => [m.item, m.reason])).toEqual([["minecraft:clay", "gather"]]);
+    expect(brick.machines ?? []).not.toContain("nc:fluid_infuser");
+  });
 });
