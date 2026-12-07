@@ -62,6 +62,13 @@ public final class PlayerApi {
         o.addProperty("armor", p.getArmorValue());
         o.addProperty("game_mode", p.isSpectator() ? "spectator" : p.isCreative() ? "creative" : "survival");
         o.addProperty("on_ground", p.onGround());
+        // The game shows the world only as its chunks arrive: with a lagging server a player can stand in (or fall
+        // through) an empty world that is not there yet. Say so instead of reporting a fall into nothing as normal.
+        if (!p.level().isLoaded(p.blockPosition()) || p.getY() < p.level().getMinBuildHeight()) {
+            o.addProperty("terrain_loaded", false);
+            o.addProperty("warning", "the terrain around the player is not loaded here yet (server lagging or just joined): "
+                    + "wait before acting; if the player falls into nothing, teleport back with a command if allowed");
+        }
         if (p.isInWater()) o.addProperty("in_water", true);
         if (p.isInLava()) o.addProperty("in_lava", true);
         if (p.isSleeping()) o.addProperty("sleeping", true);
