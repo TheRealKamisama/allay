@@ -150,7 +150,10 @@ dev.allay
 * Handlers that can run while the game loop is blocked (screen clicks that load a world) register
   `MainThread.replyEarlyIfBlocked`, which answers `busy: true` instead of timing out.
 * `craft_plan` (`mcp/src/planner.ts`) prefers gathering a block over a recipe chain through a new modded machine, and
-  weighs each modded station like 20 items; plans list the `machines` they need.
+  weighs each modded station like 20 items; plans list the `machines` they need. `RecipeIndex` reads modded machine
+  inputs (`{"item_input": {"tag", "count"}}`) into ingredients with counts, puts chemicals/fluids in `other_inputs`
+  (plan steps: `also_needs`), and marks `kept` ingredients the grid gives back (the IE hammer: one serves all crafts).
+  A "storage block" (never gathered) needs crafting recipes both ways; clay, machined back into balls, is dug up.
 * Bots are real `ServerPlayer`s (`isFakePlayer() == false`) with offline UUIDs and saved player data. NeoForge
   rejects packets on channels that were never negotiated, so `BotPacketListener` drops all outgoing packets.
 

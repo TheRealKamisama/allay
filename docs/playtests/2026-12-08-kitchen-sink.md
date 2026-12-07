@@ -17,7 +17,7 @@ the pack itself is broken.
 * Start-up takes 3.5 minutes and the client needs most of the machine's 15 GB; the integrated server lagged up to
   40 s behind in the first minutes.
 * Helper scripts (outside the repo): `start.sh` (PACK/MEM variables, keeps the game muted), `stop.sh` (now runs
-  `save-all flush` first and waits until display :101 is free), `kitchen-up.sh` (start, load the world, wait for it).
+  "Save and Quit to Title" first and waits until display :101 is free), `kitchen-up.sh` (start, load the world, wait for it).
 * Screenshots: `~/claude/allay-packtest/screenshots/kitchen/` (01 create world ... 07 coke oven).
 
 ## Applied Energistics 2
@@ -69,6 +69,12 @@ Screenshots: 04 (empty terminal), 05-ae2-terminal-items.
 * **Pack bug:** steel dust is unified to `immersiveengineering:dust_steel` and smelts to IE steel, while the quest
   "Mekanism Steel" asks for `mekanism:ingot_steel`, which no recipe produces. Force-completed with
   `/ftbquests change_progress @s complete <id>`.
+* **Basic Control Circuit had no recipe for `craft_plan`.** Mekanism machine recipes keep their inputs in their own
+  fields (`{"item_input": {"tag": "c:ingots/osmium", "count": 1}, "chemical_input": {...}}`), so `recipes_for` listed
+  no ingredients. Machine recipes are now read into ingredients with counts; chemicals and fluids go to
+  `other_inputs`, and plan steps carry them as `also_needs`. The plan for an Enrichment Chamber became complete:
+  two circuits in the infuser (`also_needs` 20 mB of redstone each), a steel casing, the chamber.
+* Steel Casing ×4, Basic Control Circuit ×8 (from the infuser with redstone and osmium), Enrichment Chamber done.
 * Mekanism menus sync their gauges through their own channel, so `menu_get` has no progress values;
   `world_inspect` reads energy, and the slot contents show progress.
 
@@ -77,6 +83,15 @@ Screenshots: 04 (empty terminal), 05-ae2-terminal-items.
 * Engineer's Hammer crafted; Coke Oven built from 27 coke bricks with `build_blueprint` (3 layers of `###`) and formed
   by `action_use_block item=hammer` on the middle of a side. New built-in adapter `immersiveengineering_coke_oven`
   (slots input/output/container in/out; data 0 = process_total, 1 = process_left).
+* Coal Coke and Creosote: 24 coke taken out with `menu_take_all`; a bucket put in the container slot (2) with two
+  `menu_click`s came back as a creosote bucket in slot 3.
+* `craft_plan` for the Alloy Kiln's inputs showed two more planner faults, both fixed:
+  * Electrum dust crafted three new Engineer's Hammers (string from `unbound:sloth_fleece`), although the hammer
+    comes back from the grid. `recipes_for` now marks such ingredients `kept` (crafting remainder is the same item),
+    and the planner needs one and returns it to the pool.
+  * Clay came from dirt in a NuclearCraft fluid infuser plus a Botania mana infusion. Clay counted as the "storage
+    block" of clay balls (4 balls craft it), which is never gathered; a storage block now needs crafting recipes in
+    both directions (cast iron block ↔ ingots), so clay is dug up.
 
 ## Other Allay problems found and fixed
 
@@ -90,13 +105,18 @@ Screenshots: 04 (empty terminal), 05-ae2-terminal-items.
   hotbar and was counted as stored. It now reports `stored` items and `left_in_inventory`.
 * **`player_state` warns when the terrain is not loaded:** right after creating the world, the lagging server had not
   sent the spawn chunks and the player fell to y=-1750 on the client.
-* **A locked hotbar slot.** Something in this pack refuses swaps of the selected hotbar slot; emptying the hand now
-  checks each swap and moves on to the next hotbar slot.
+* **A locked hotbar slot.** Something in this pack refuses swaps of the selected hotbar slot on the server, after the
+  client predicted them: `item: "empty"` still clicked with the hammer and turned the infuser. Emptying the hand now
+  frees another hotbar slot and selects it, never the selected one first.
+* **`menu_craft times=4` stopped after 2.** The recipe-book fill put several crafts' worth in the grid, so the
+  inventory alone looked short. While the grid still shows the recipe's result, the task takes it again.
 
 ## Still open
 
-* `craft_plan` picks odd tag members and chains (`vinery:apple_log` for planks; copper ingots from a smelted raw copper
-  block) and calls an ore `no_recipe` rather than "gather".
+* Fixed: `craft_plan` picked odd tag members and chains (`vinery:apple_log` for planks; copper ingots from a smelted raw copper
+  block) and called an ore `no_recipe`; it now prefers `minecraft:` tag members and gathers ores and `raw_*` drops.
 * Mekanism GUI values (energy, progress, chemical tanks) are not in `menu_get`.
 * The very first `screen_click` on "Create New World" timed out after 30 s instead of answering `busy`.
-* `stop.sh` used to kill the game without saving: the inventory rolled back to the last autosave.
+* `stop.sh` used to kill the game without saving: the inventory rolled back to the last autosave. Even with
+  `save-all flush` first, 20 steel ingots taken just before a restart were gone afterwards (cause not found); it now
+  quits through "Save and Quit to Title" and waits for the title screen, and nothing has been lost since.
