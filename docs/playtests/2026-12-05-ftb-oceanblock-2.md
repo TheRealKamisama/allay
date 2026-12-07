@@ -132,6 +132,11 @@ Same instance and world, client relaunched with the fixes from session 1. Screen
 | 67 | Handing items to a player meant finding the slot and calling `action_drop` once per item. Thrown items fly about 2 blocks, so the first tries missed Alex or fell into the sea | `action_drop item=… count=…` drops from anywhere in the inventory and reports `short_by`; the description says to look at the player from close by | In game |
 | 68 | In singleplayer the agent's own whisper to a bot came back to it as a MESSAGES alert (`chat_to_bot` relayed from the integrated server) | The relay skips `chat_to_bot` events sent by the local player | In game |
 | 69 | (Agent mistake) I placed dirt "at" a position, got `occupied by ironchest:iron_chest`, and still ran `action_mine` on it: the chest broke (it was empty). Agents chain calls; a refused place should stop the chain | Not changed: a client cannot see a chest's contents to warn about it. Check results before chaining destructive steps | n/a |
+| 70 | `menu_craft` failed with "not enough ingredients" and no hint (the dripper needs 3 sticks; I had 2 and had skipped the planner's stick step) | The error lists what one craft still lacks: `missing {"minecraft:stick (or similar)": 1}` | In game |
+| 71 | `quests_claim all` right after the clay arrived claimed nothing, though `quests_get` said claimable a second later: the server checks item tasks with a delay | An empty claim says to try again in a second or two | Compiled |
+| 72 | **Movement on slabs and campfires only worked by luck**: a waypoint counted as reached only with the feet less than 0.4 below its block, but on a slab they sit 0.5 below and on a campfire 0.56. Moves "arrived" in mid-air (y 193.61 over a deck at 192.5), and boxed in on a campfire by a wall, the agent got stuck again and again. The pathfinder also planned a jump from the campfire onto a full block 1.56 higher | Waypoints and arrival use the floor height (collision top of the block below). Step-ups need a rise of at most 1.2. Arrival waits for landing. Stuck errors name the waypoint (`next_waypoint`), which is what found the bad step-up | GameTest (slab beside a tower) + in game |
+| 73 | `readsBlocksAreasAndRegistries` GameTest failed now and then waiting for `world.block` | The test client queued sends that raced; `WebSocket.sendText` allows one outstanding send, and the loser vanished. Sends are now chained | 3 clean runs |
+| 74 | Campfire results pop out with random velocity: 2 of 4 tempered glass bounced into the sea and drifted away | Not changed (vanilla behaviour). The adapter notes say so; use the furnace when the campfire is near water | n/a |
 | 53 | `action_place` once failed with `no_support` on top of a closed trapdoor right after a world load; the same call worked later | Not reproduced | |
 | 28 | `action_use_item` holds for 40 ticks by default; Simple Tomb's grave key needs 86 to teleport | None needed: `hold_ticks` exists. Found by reading the item's code, which an agent can't do | n/a |
 
@@ -183,4 +188,11 @@ declined both politely: they cost the user's own progress, and trusted means "ma
 The screenshot fallback helped twice: once to see the deck layout from above (the pillar, the furnace through the
 hole), once to check that the ingot lay on the lit campfire before the adapter existed (#65).
 
-Screenshots `24`–`25`: on the upper deck at night, the cast iron ingot.
+Then Dripper: a dripper over a dirt block with 4 bowls of water made clay within seconds (claimed). Then Tempered Glass:
+7 sand smelted into glass, then panes. 4 panes cooked on the campfire, where the adapter showed all four positions'
+progress, and 3 more in the furnace. Two campfire results bounced into the sea (#74), so 2 more panes went into the furnace.
+7 tempered glass and the cast iron ingot made the Tempered Glass Jar (claimed: iron ingots, a painting, a loot crate).
+Chasing the lost glass exposed the slab/campfire movement bug (#72): a screenshot and a block-by-block read of the
+deck showed the agent boxed in on an unlit campfire between the tree's dirt and a dripper at head height.
+
+Screenshots `24`–`27`: on the upper deck at night, the cast iron ingot, tempered glass on the campfire, the jar.
