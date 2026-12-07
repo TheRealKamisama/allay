@@ -51,7 +51,12 @@ What an agent could and could not do before this session's changes:
 6. **Hotbar selection out of sync.** After the world loaded, the client showed slot 0 while the server still used slot
    8 (the network tool). The client actor now sends its selection before using the hand when it changed or the player
    object is new.
-7. **Drive orientation** (agent lesson): ME drives do not connect through their front. Both drives were placed facing
+7. **Which face is the terminal?** A crafting terminal, a pattern encoding terminal and cable share one cable bus
+   block; `action_use_block` on the wrong face answers `pass`, and it took five tries to find the terminal on the south
+   face. `world_inspect` now lists `ae2_parts` by face. Later in the session the ME network took 295 surplus items
+   from a full inventory (`menu_store` through the terminal) and gave back exact counts (`ae2_extract`: 4 gold, 32
+   planks) for the IE quests.
+8. **Drive orientation** (agent lesson): ME drives do not connect through their front. Both drives were placed facing
    the player, with the front against the controller, and stayed offline ("Device Offline" in Jade, a one-node network
    in the Network Tool). Re-placed with `action_place state={"facing":"north"}`.
 
@@ -85,7 +90,19 @@ Screenshots: 04 (empty terminal), 05-ae2-terminal-items.
   (slots input/output/container in/out; data 0 = process_total, 1 = process_left).
 * Coal Coke and Creosote: 24 coke taken out with `menu_take_all`; a bucket put in the container slot (2) with two
   `menu_click`s came back as a creosote bucket in slot 3.
-* `craft_plan` for the Alloy Kiln's inputs showed two more planner faults, both fixed:
+* Treated Wood: 32 crafted from planks and four creosote buckets, refilling the one bucket at the oven between crafts.
+* Alloy Kiln: red sandstone and furnace bricks into 8 kiln bricks, a 2×2×2 built with `build_blueprint`. Forming it
+  took a search: the hammer answered `pass` on every block but the upper right one of the north face (the coke oven
+  forms from the middle of a side). New adapter `immersiveengineering_alloy_kiln` (inputs 0/1, fuel 2, output 3; data
+  burn_total, burn_left, process_total, process_left) with that hint. Constantan and electrum (4 each) made by placing
+  one of each ingot per craft with `menu_click`.
+* `craft_plan` for the Alloy Kiln's inputs showed more planner faults, all fixed:
+  * Nickel ingots have 21 recipes in this pack and the planner fetched 12: the furnace recipes came last, so it
+    proposed transmuting zinc into nickel in a QMD particle accelerator. It now fetches up to 50, and `recipes.for`
+    lists vanilla recipe types first.
+  * Three NuclearCraft nickel *blocks* were "gathered" for nickel; gathering a `c:storage_blocks` block now costs what
+    it holds (9 ingots). Clay balls, which only a Botania machine makes here, count as gathered (vanilla items with
+    only modded recipes are drops).
   * Electrum dust crafted three new Engineer's Hammers (string from `unbound:sloth_fleece`), although the hammer
     comes back from the grid. `recipes_for` now marks such ingredients `kept` (crafting remainder is the same item),
     and the planner needs one and returns it to the pool.
@@ -108,11 +125,16 @@ Screenshots: 04 (empty terminal), 05-ae2-terminal-items.
 * **A locked hotbar slot.** Something in this pack refuses swaps of the selected hotbar slot on the server, after the
   client predicted them: `item: "empty"` still clicked with the hammer and turned the infuser. Emptying the hand now
   frees another hotbar slot and selects it, never the selected one first.
+* **`menu_craft` lost a finished craft:** the second fill produced nothing within 6 ticks and the task failed with
+  `no_result` after one alloy brick had been made. It now waits 30 ticks and, after any craft, reports what it made
+  with a `note`.
 * **`menu_craft times=4` stopped after 2.** The recipe-book fill put several crafts' worth in the grid, so the
   inventory alone looked short. While the grid still shows the recipe's result, the task takes it again.
 
 ## Still open
 
+* `craft_plan` still counts some decorative blocks as gatherable (Quark's raw copper bricks for raw copper), and when
+  no route to an ingredient exists it suggests "gathering" a manufactured block (steel casings).
 * Fixed: `craft_plan` picked odd tag members and chains (`vinery:apple_log` for planks; copper ingots from a smelted raw copper
   block) and called an ore `no_recipe`; it now prefers `minecraft:` tag members and gathers ores and `raw_*` drops.
 * Mekanism GUI values (energy, progress, chemical tanks) are not in `menu_get`.
