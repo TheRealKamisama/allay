@@ -71,7 +71,8 @@ Event types: `chat` (always tagged `untrusted: true`), `chat_to_bot`, `damage`, 
 `task_done`, `task_failed`, `disconnect`. Events are also buffered server-side and retrievable with
 `events.poll`.
 
-Client `chat` events carry `from` (the sender's profile name), `kind` (`chat`, `whisper`, `team`, `say`, `emote`,
+Client `chat` events carry `text` (the whole line as shown), `body` (the message alone, when it differs), `from` (the
+sender's profile name), `kind` (`chat`, `whisper`, `team`, `say`, `emote`,
 `system`), `seq`, `sender_trust` (`trusted`, `untrusted`, `ignored` or `system`, from the `[chat]` section of the client
 config) and `addressed: true` when the message is a whisper or names the player or one of its `call_names`. A bot
 reports messages addressed to it as `chat_to_bot` (with `bot`), using the server config's `[bot_chat]` lists. The MCP

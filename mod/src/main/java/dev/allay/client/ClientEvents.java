@@ -73,6 +73,7 @@ final class ClientEvents {
             o.addProperty("from_self", true);
         } else {
             o.addProperty("from", m.from());
+            if (!m.text().equals(full)) o.addProperty("body", m.text());
             o.addProperty("kind", m.kind());
             o.addProperty("seq", m.seq());
             o.addProperty("sender_trust", m.trust());

@@ -32,7 +32,7 @@ export class Alerts {
       // The client event carries the whole line ("<Alex> hi"); the inbox has the bare text.
       const raw = String(d.text ?? "");
       const from = String(d.from ?? "?");
-      const text = raw.startsWith(`<${from}> `) ? raw.slice(from.length + 3) : raw;
+      const text = typeof d.body === "string" ? d.body : raw.startsWith(`<${from}> `) ? raw.slice(from.length + 3) : raw;
       this.messages.push({ from, trust: String(d.sender_trust ?? "untrusted"), kind: String(d.kind ?? "chat"), text,
         bot: typeof d.bot === "string" ? d.bot : undefined });
       return;
