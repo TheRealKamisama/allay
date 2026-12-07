@@ -77,6 +77,15 @@ public final class CraftTask implements TaskRunner.Task {
         }
         if (tick < waitUntil) return null;
         if (step == 2) {
+            // Leftovers in the grid go back to the inventory, as when a player closes the table.
+            if (!gridCleared) {
+                gridCleared = true;
+                for (int i = 1; i <= gw * gh; i++) if (menu.getSlot(i).hasItem()) a.clickSlot(i, 0, ClickType.QUICK_MOVE);
+                if (!menu.getCarried().isEmpty()) {
+                    int dst = depositSlot(menu, menu.getCarried());
+                    if (dst >= 0) a.clickSlot(dst, 0, ClickType.PICKUP);
+                }
+            }
             // Let the server's inventory updates arrive: report once the counts stop changing.
             Map<String, Integer> now = Inv.counts(p);
             if (!now.equals(lastCounts)) {
@@ -120,7 +129,11 @@ public final class CraftTask implements TaskRunner.Task {
                     + "; free a slot (store or drop items) and craft again");
             return settle(tick);
         }
-        a.clickSlot(0, 0, ClickType.QUICK_MOVE);
+        // One plain click crafts exactly once. A shift-click crafts as long as the grid allows, and some packs' recipe
+        // book fill puts whole stacks in the grid, so "craft 1" would use up everything.
+        a.clickSlot(0, 0, ClickType.PICKUP);
+        int dst = depositSlot(menu, menu.getCarried());
+        if (dst >= 0) a.clickSlot(dst, 0, ClickType.PICKUP);
         done++;
         step = 0;
         waitUntil = tick + 1;
@@ -195,6 +208,23 @@ public final class CraftTask implements TaskRunner.Task {
         return contents.canCraft(recipe.value(), null);
     }
 
+    /** A player-inventory slot that takes the cursor stack: same item with room first, then an empty one. */
+    private static int depositSlot(AbstractContainerMenu menu, ItemStack carried) {
+        if (carried.isEmpty()) return -1;
+        int empty = -1;
+        for (int i = 0; i < menu.slots.size(); i++) {
+            Slot s = menu.slots.get(i);
+            if (!(s.container instanceof Inventory) || s.getContainerSlot() >= 36) continue;
+            ItemStack st = s.getItem();
+            if (st.isEmpty()) {
+                if (empty < 0) empty = i;
+            } else if (ItemStack.isSameItemSameComponents(st, carried) && st.getCount() + carried.getCount() <= st.getMaxStackSize()) {
+                return i;
+            }
+        }
+        return empty;
+    }
+
     private static int findSource(AbstractContainerMenu menu, Ingredient ing) {
         for (int i = 0; i < menu.slots.size(); i++) {
             Slot s = menu.slots.get(i);
@@ -210,6 +240,8 @@ public final class CraftTask implements TaskRunner.Task {
         stableSince = tick;
         return null;
     }
+
+    private boolean gridCleared;
 
     private JsonObject result() {
         JsonObject o = new JsonObject();
