@@ -127,7 +127,12 @@ public final class CraftTask implements TaskRunner.Task {
         Slot out = menu.getSlot(0);
         ItemStack expected = recipe.value().getResultItem(a.level().registryAccess());
         if (out.getItem().isEmpty() || (!expected.isEmpty() && !ItemStack.isSameItem(out.getItem(), expected))) {
-            if (tick > waitUntil + 6) throw RpcException.failed("no_result", "the grid did not produce " + recipe.id());
+            // A lagging server can take a second to answer the fill.
+            if (tick > waitUntil + 30) {
+                if (done == 0) throw RpcException.failed("no_result", "the grid did not produce " + recipe.id());
+                stopNote = "stopped after " + done + " of " + times + ": the grid did not produce the result again";
+                return settle(tick);
+            }
             return null;
         }
         if (!Inv.fits(p, out.getItem())) {
@@ -250,12 +255,14 @@ public final class CraftTask implements TaskRunner.Task {
     }
 
     private boolean gridCleared;
+    private @Nullable String stopNote;
 
     private JsonObject result() {
         JsonObject o = new JsonObject();
         o.addProperty("crafted", done);
         o.addProperty("recipe", recipe.id().toString());
         o.add("inventory_change", Inv.diff(before, Inv.counts(a.player())));
+        if (stopNote != null) o.addProperty("note", stopNote);
         return o;
     }
 }
