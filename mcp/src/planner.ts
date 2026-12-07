@@ -22,6 +22,8 @@ export interface RecipeView {
   ingredients: RecipeIngredient[];
   result?: { id: string; count: number } | null;
   grid?: { w: number; h: number };
+  /** Non-item inputs of a modded machine recipe (chemicals, fluids). */
+  other_inputs?: unknown[];
 }
 
 export interface PlannerSources {
@@ -48,6 +50,8 @@ export interface PlanStep {
   crafts: number;
   produces: number;
   inputs: { item: string; count: number }[];
+  /** Per craft: chemicals, fluids and the like the machine also consumes (not items). */
+  also_needs?: unknown[];
 }
 
 export interface Plan {
@@ -232,6 +236,7 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
       crafts,
       produces: produced,
       inputs: [...inputs.entries()].map(([i, c]) => ({ item: i, count: c })),
+      ...(recipe.other_inputs?.length ? { also_needs: recipe.other_inputs } : {}),
     });
   }
 

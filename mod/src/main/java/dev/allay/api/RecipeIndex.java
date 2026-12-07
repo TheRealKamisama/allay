@@ -185,6 +185,12 @@ public final class RecipeIndex {
         } catch (RuntimeException ignored) {
             // custom ingredient failure; data still has the details
         }
+        JsonArray other = new JsonArray();
+        if (ings.isEmpty() && e.json() != null) {
+            // A modded machine recipe with its own input fields: read them as ingredients with counts.
+            ings = machineIngredients(e.json(), other, RecipeIndex::isItem, id -> tagItems(id, 8));
+            if (!other.isEmpty()) o.add("other_inputs", other);
+        }
         o.add("ingredients", ings);
         if (ings.isEmpty() && !e.inputs().isEmpty()) {
             // A modded recipe with its own input fields: name what it takes (amounts are in data, detail=true).
@@ -200,6 +206,119 @@ public final class RecipeIndex {
         if (r instanceof ShapedRecipe sr) o.add("grid", dev.allay.bridge.Json.obj("w", sr.getWidth(), "h", sr.getHeight()));
         if (detail && e.json() != null) o.add("data", e.json());
         return o;
+    }
+
+    private static boolean isItem(String id) {
+        ResourceLocation rl = ResourceLocation.tryParse(id);
+        return rl != null && !id.equals("minecraft:air") && BuiltInRegistries.ITEM.containsKey(rl);
+    }
+
+    /** Up to {@code max + 1} items of an item tag (one more than shown, to tell that there are more); empty if no such tag. */
+    private static List<String> tagItems(String tag, int max) {
+        ResourceLocation rl = ResourceLocation.tryParse(tag.replaceFirst("^#", ""));
+        List<String> out = new ArrayList<>();
+        if (rl == null) return out;
+        var t = BuiltInRegistries.ITEM.getTag(net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ITEM, rl));
+        if (t.isEmpty()) return out;
+        for (var h : t.get()) {
+            if (out.size() > max) break;
+            out.add(BuiltInRegistries.ITEM.getKey(h.value()).toString());
+        }
+        return out;
+    }
+
+    /**
+     * The inputs of a modded machine recipe, read from its own JSON fields ({"item_input": {"tag": ..., "count": 1}},
+     * {"input": {"ingredient": {...}, "amount": 2}}, arrays of these), in the shape of {@link #ingredient}: items or a
+     * tag with its first items, and a count when above 1. Chemicals, fluids and the like go to {@code other}: they
+     * are not items a player carries.
+     */
+    static JsonArray machineIngredients(JsonElement json, JsonArray other, java.util.function.Predicate<String> isItem,
+            java.util.function.Function<String, List<String>> tagItems) {
+        JsonArray out = new JsonArray();
+        if (!json.isJsonObject()) return out;
+        for (Map.Entry<String, JsonElement> e : json.getAsJsonObject().entrySet()) {
+            if (e.getKey().equals("type") || OUTPUT_KEY.matcher(e.getKey()).matches()) continue;
+            addMachineInput(e.getValue(), 1, out, other, isItem, tagItems, 0);
+        }
+        return out;
+    }
+
+    private static void addMachineInput(JsonElement v, int outerCount, JsonArray out, JsonArray other,
+            java.util.function.Predicate<String> isItem, java.util.function.Function<String, List<String>> tagItems, int depth) {
+        if (depth > 4) return;
+        if (v.isJsonArray()) {
+            for (JsonElement x : v.getAsJsonArray()) addMachineInput(x, outerCount, out, other, isItem, tagItems, depth + 1);
+            return;
+        }
+        if (!v.isJsonObject()) return;
+        JsonObject o = v.getAsJsonObject();
+        int count = Math.max(outerCount, Math.max(intOf(o, "count"), intOf(o, "amount")));
+        if (o.has("ingredient")) {
+            JsonElement inner = o.get("ingredient");
+            if (inner.isJsonArray()) {
+                // A list under "ingredient" holds alternatives for one input: merge them.
+                JsonArray alts = new JsonArray();
+                addMachineInput(inner, count, alts, other, isItem, tagItems, depth + 1);
+                if (alts.isEmpty()) return;
+                JsonObject ing = new JsonObject();
+                JsonArray items = new JsonArray();
+                for (JsonElement a : alts) for (JsonElement i : a.getAsJsonObject().getAsJsonArray("items")) if (items.size() < 8) items.add(i);
+                ing.add("items", items);
+                if (count > 1) ing.addProperty("count", count);
+                out.add(ing);
+            } else {
+                addMachineInput(inner, count, out, other, isItem, tagItems, depth + 1);
+            }
+            return;
+        }
+        String item = strOf(o, "item") != null ? strOf(o, "item") : strOf(o, "id");
+        if (item != null && isItem.test(item)) {
+            JsonObject ing = new JsonObject();
+            JsonArray items = new JsonArray();
+            items.add(item);
+            ing.add("items", items);
+            if (count > 1) ing.addProperty("count", count);
+            out.add(ing);
+            return;
+        }
+        String tag = strOf(o, "tag");
+        if (tag != null) {
+            List<String> members = tagItems.apply(tag);
+            if (!members.isEmpty()) {
+                JsonObject ing = new JsonObject();
+                ing.addProperty("tag", tag.replaceFirst("^#", ""));
+                JsonArray items = new JsonArray();
+                for (int i = 0; i < Math.min(8, members.size()); i++) items.add(members.get(i));
+                ing.add("items", items);
+                if (members.size() > 8) ing.addProperty("more", true);
+                if (count > 1) ing.addProperty("count", count);
+                out.add(ing);
+                return;
+            }
+        }
+        for (String k : new String[] {"chemical", "gas", "infuse_type", "fluid", "tag", "id"}) {
+            String name = strOf(o, k);
+            if (name != null) {
+                JsonObject x = new JsonObject();
+                x.addProperty(k.equals("id") || k.equals("tag") ? "fluid_or_other" : k, name);
+                if (count > 1) x.addProperty("amount", count);
+                other.add(x);
+                return;
+            }
+        }
+    }
+
+    private static int intOf(JsonObject o, String k) {
+        try {
+            return o.has(k) && o.get(k).isJsonPrimitive() && o.get(k).getAsJsonPrimitive().isNumber() ? o.get(k).getAsInt() : 0;
+        } catch (NumberFormatException ex) {
+            return 0;
+        }
+    }
+
+    private static @Nullable String strOf(JsonObject o, String k) {
+        return o.has(k) && o.get(k).isJsonPrimitive() && o.get(k).getAsJsonPrimitive().isString() ? o.get(k).getAsString() : null;
     }
 
     /** The count next to {@code id} under an output-like key in modded recipe JSON ({"results": [{"id": ..., "count": 9}]}); 1 if none. */
