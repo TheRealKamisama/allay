@@ -1,0 +1,8 @@
+{
+  "id": "immersiveengineering:coke_oven",
+  "blocks": ["immersiveengineering:coke_oven"],
+  "menus": ["immersiveengineering:cokeoven"],
+  "slots": {"0": "input", "1": "output", "2": "container_input", "3": "container_output"},
+  "data": {"0": "process_total", "1": "process_left"},
+  "notes": "A 3x3x3 cube of coke bricks, formed by using the Engineer's Hammer on the middle block of a side (no fuel needed). Coal (slot 0) becomes coal coke (slot 1); coal blocks and logs work too. process_left counts down to 0 per item. Creosote fills the oven's internal tank: put empty buckets or other containers in slot 2 to draw it off, filled ones come out in slot 3."
+}
