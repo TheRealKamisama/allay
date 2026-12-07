@@ -281,6 +281,24 @@ public final class ActionGameTests {
                 .await(helper);
     }
 
+    /** Standing against a fence post with the body's centre inside the fence's cell: a move must still start. */
+    @GameTest(template = "floor_8", timeoutTicks = 400, batch = "fence")
+    public static void botWalksAwayFromAFencePost(GameTestHelper helper) {
+        String name = "AllayFence";
+        helper.setBlock(new BlockPos(3, 2, 3), net.minecraft.world.level.block.Blocks.OAK_FENCE.defaultBlockState());
+        BlockPos fence = helper.absolutePos(new BlockPos(3, 2, 3));
+        BlockPos dest = helper.absolutePos(new BlockPos(3, 2, 6));
+        // Centre in the fence's cell (z + 0.93), the body clear of the post (which ends at z + 0.625).
+        JsonObject at = Json.obj("x", fence.getX() + 0.5, "y", fence.getY(), "z", fence.getZ() + 0.93);
+        new Script()
+                .call("bot.spawn", Json.obj("name", name, "pos", at, "game_mode", "survival"), r -> check(r.has("result"), "spawned"))
+                .call("action.move_to", Json.obj("pos", dev.allay.api.Ser.pos(dest), "range", 0, "actor", name), r -> {
+                    check(r.has("result") && result(r).get("arrived").getAsBoolean(), "walked off: " + r);
+                })
+                .call("bot.despawn", Json.obj("name", name), r -> check(result(r).has("despawned"), "despawned"))
+                .await(helper);
+    }
+
     @GameTest(template = "floor_8", timeoutTicks = 400)
     public static void botMethodsValidateInput(GameTestHelper helper) {
         new Script()

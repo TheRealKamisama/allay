@@ -112,11 +112,34 @@ public final class MoveTask implements TaskRunner.Task {
         return path == null ? "planning" : "waypoint " + idx + "/" + path.size() + ", distance " + Ser.round(Math.sqrt(bestDist));
     }
 
-    /** The block the feet are in, or the one above when standing on something lower than a full block (a slab's own block). */
+    /**
+     * The block the feet are in, or the one above when the feet rest on top of that block's own collision (a slab or a
+     * campfire: lower than a full block). Standing beside a fence or wall inside its block cell is not standing on it.
+     */
     private BlockPos feetNode() {
-        BlockPos b = a.player().blockPosition();
+        Player p = a.player();
+        BlockPos b = p.blockPosition();
         var level = a.level();
-        return level.isLoaded(b) && !level.getBlockState(b).getCollisionShape(level, b).isEmpty() ? b.above() : b;
+        if (!level.isLoaded(b)) return b;
+        var shape = level.getBlockState(b).getCollisionShape(level, b);
+        BlockPos n = !shape.isEmpty() && b.getY() + shape.max(net.minecraft.core.Direction.Axis.Y) <= p.getY() + 0.01 ? b.above() : b;
+        if (PathFinder.standableAt(level, n)) return n;
+        // The body (0.6 wide) can stand across a cell edge with its centre in a fence's or wall's cell: start from a
+        // standable cell it overlaps instead, nearest first, or the first waypoint is a fence post it can never reach.
+        BlockPos best = null;
+        double bestD = Double.MAX_VALUE;
+        for (double dx : new double[] {-0.3, 0.3}) {
+            for (double dz : new double[] {-0.3, 0.3}) {
+                BlockPos c = BlockPos.containing(p.getX() + dx, n.getY(), p.getZ() + dz);
+                if (c.equals(n) || !PathFinder.standableAt(level, c)) continue;
+                double d = Vec3.atBottomCenterOf(c).distanceToSqr(p.position());
+                if (d < bestD) {
+                    bestD = d;
+                    best = c;
+                }
+            }
+        }
+        return best != null ? best : n;
     }
 
     public boolean atGoal() {
