@@ -19,6 +19,8 @@ public final class BridgeTestClient {
     private final Map<Integer, JsonObject> responses = new ConcurrentHashMap<>();
     private final AtomicInteger ids = new AtomicInteger();
     private final CompletableFuture<WebSocket> ws;
+    /** Sends chained one after another: WebSocket allows only one outstanding sendText, and a second one fails silently. */
+    private CompletableFuture<WebSocket> sends;
     private volatile @Nullable Throwable error;
 
     public BridgeTestClient(int port, String token) {
@@ -48,6 +50,7 @@ public final class BridgeTestClient {
             error = t;
             return null;
         });
+        sends = ws;
     }
 
     /** Sends a request; returns its id. Safe to call before the socket is open (queued on the future). */
@@ -58,7 +61,11 @@ public final class BridgeTestClient {
         req.addProperty("id", id);
         req.addProperty("method", method);
         req.add("params", params);
-        ws.thenAccept(w -> w.sendText(req.toString(), true));
+        synchronized (this) {
+            sends = sends.thenCompose(w -> w.sendText(req.toString(), true)).whenComplete((w, t) -> {
+                if (t != null) error = t;
+            });
+        }
         return id;
     }
 
@@ -75,6 +82,8 @@ public final class BridgeTestClient {
     }
 
     public void close() {
-        ws.thenAccept(w -> w.sendClose(WebSocket.NORMAL_CLOSURE, "done"));
+        synchronized (this) {
+            sends = sends.thenCompose(w -> w.sendClose(WebSocket.NORMAL_CLOSURE, "done"));
+        }
     }
 }
