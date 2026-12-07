@@ -174,6 +174,9 @@ public final class MineTask implements TaskRunner.Task {
         o.addProperty("block", blockId);
         o.add("pos", Ser.pos(pos));
         o.addProperty("tool", tool);
+        if (toolSpec == null && Inv.crushes(a.player().getMainHandItem())) {
+            o.addProperty("note_tool", "the only right tool was a hammer, which crushes what it mines (drops may differ)");
+        }
         o.addProperty("ticks", tick);
         o.add("inventory_change", Inv.diff(before, Inv.counts(a.player())));
         return o;

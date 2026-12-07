@@ -60,6 +60,18 @@ public final class Inv {
      * hand, or -2 when the block needs a tool to drop anything and the inventory has none.
      */
     public static int bestTool(Player p, BlockState state) {
+        // Hammers (FTB, Ex Deorum ...) crush what they mine (dirt to sand, cobblestone to gravel): only when no other
+        // tool is right. An agent that wants the crushed drop names the hammer itself (action_mine tool=...).
+        int best = bestTool(p, state, false);
+        return best == -2 ? bestTool(p, state, true) : best;
+    }
+
+    /** A tool that changes what blocks drop: tagged as a hammer (#ftbstuff:hammers, #c:tools/hammers ...). */
+    public static boolean crushes(ItemStack s) {
+        return s.getTags().anyMatch(t -> t.location().getPath().endsWith("hammers"));
+    }
+
+    private static int bestTool(Player p, BlockState state, boolean allowHammers) {
         Inventory inv = p.getInventory();
         boolean needsTool = state.requiresCorrectToolForDrops();
         int best = -1;
@@ -70,6 +82,7 @@ public final class Inv {
             if (s.isEmpty()) continue;
             // About to break? Keep tools alive.
             if (s.isDamageableItem() && s.getMaxDamage() - s.getDamageValue() <= 2) continue;
+            if (!allowHammers && crushes(s)) continue;
             float speed = s.getDestroySpeed(state);
             boolean correct = !needsTool || s.isCorrectToolForDrops(state);
             // A correct tool always beats an incorrect one; otherwise faster wins. Items no faster than a hand never count.
