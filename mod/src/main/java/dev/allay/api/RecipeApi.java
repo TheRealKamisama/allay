@@ -20,8 +20,10 @@ public final class RecipeApi {
 
     public static void register(RpcRegistry<Ctx> r) {
         r.register(RpcMethod.<Ctx>builder("recipes.for")
-                .desc("Recipes that produce an item (any recipe type: crafting, smelting, modded machines). For a "
-                        + "full crafting tree use craft_plan instead.")
+                .desc("Recipes that produce an item (any recipe type: crafting, smelting, modded machines; vanilla "
+                        + "types listed first). Machine recipes list their item inputs as ingredients with counts and "
+                        + "chemicals/fluids as other_inputs; kept: true marks a tool the grid gives back. For a full "
+                        + "crafting tree use craft_plan instead.")
                 .params(Schema.object()
                         .req("item", Schema.str(), "Item id")
                         .opt("type", Schema.str(), "Only this recipe type, e.g. 'minecraft:crafting' or 'mekanism:enriching'")
@@ -59,7 +61,10 @@ public final class RecipeApi {
         int limit = c.p().integer("limit", producing ? 10 : 20, 1, 100);
         HolderLookup.Provider regs = c.registries();
         return index(c).thenApply(idx -> {
-            List<RecipeIndex.Entry> found = producing ? idx.producing(item) : idx.using(item);
+            List<RecipeIndex.Entry> found = new java.util.ArrayList<>(producing ? idx.producing(item) : idx.using(item));
+            // Vanilla types first (crafting, smelting): a pack can list a dozen machine routes (particle accelerators,
+            // alloy smelters) before the plain furnace recipe, and a limit would cut that off.
+            found.sort(java.util.Comparator.comparingInt(e -> e.type().startsWith("minecraft:") ? 0 : 1));
             JsonArray arr = new JsonArray();
             int total = 0;
             for (RecipeIndex.Entry e : found) {

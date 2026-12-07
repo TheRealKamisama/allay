@@ -132,10 +132,16 @@ export function nativeTools(config: AllayConfig, addConnection: (c: BridgeConnec
       },
       async run(args, ctx: ToolContext) {
         const c = ctx.pick(args.connection);
+        const infos = new Map<string, Promise<{ places_block?: string; tags?: string[] }>>();
+        const info = (item: string) => {
+          let p = infos.get(item);
+          if (!p) infos.set(item, (p = c.call("item.info", { item, tags: true }) as Promise<{ places_block?: string; tags?: string[] }>));
+          return p;
+        };
         return planCraft(
           {
             recipesFor: async (item) =>
-              ((await c.call("recipes.for", { item, limit: 12 })) as { recipes: never[] }).recipes,
+              ((await c.call("recipes.for", { item, limit: 50, detail: false })) as { recipes: never[] }).recipes,
             inventory: async () => {
               if (args.use_inventory === false) return [];
               const inv = (await c.call("player.inventory", {})) as { items?: { id: string; count: number }[] };
@@ -143,8 +149,8 @@ export function nativeTools(config: AllayConfig, addConnection: (c: BridgeConnec
             },
             tagItems: async (tag) =>
               ((await c.call("registry.tag", { tag, limit: 64 })) as { items: string[] }).items ?? [],
-            isBlock: async (item) =>
-              Boolean(((await c.call("item.info", { item, tags: false })) as { places_block?: string }).places_block),
+            isBlock: async (item) => Boolean((await info(item)).places_block),
+            isStorageBlock: async (item) => ((await info(item)).tags ?? []).some((t) => t.startsWith("#c:storage_blocks")),
           },
           {
             item: String(args.item),

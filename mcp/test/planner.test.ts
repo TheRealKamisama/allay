@@ -215,7 +215,28 @@ describe("planCraft", () => {
     expect(electrum.steps.map((s) => s.item)).not.toContain("ie:hammer");
     expect(electrum.missing.map((m) => [m.item, m.count])).toEqual([["ie:ore_silver", 4]]);
     const brick = await planCraft(src, req("minecraft:brick", 8));
-    expect(brick.missing.map((m) => [m.item, m.reason])).toEqual([["minecraft:clay", "gather"]]);
-    expect(brick.machines ?? []).not.toContain("nc:fluid_infuser");
+    // Clay balls only come from a Botania machine here: a vanilla item, so dig up clay for them.
+    expect(brick.missing.map((m) => [m.item, m.reason])).toEqual([["minecraft:clay_ball", "gather"]]);
+    expect(brick.machines ?? []).toEqual([]);
+  });
+
+  it("weighs a storage block as what it holds", async () => {
+    const rs: RecipeView[] = [
+      R("m:nickel_from_block", "minecraft:crafting", ["ie:ingot_nickel", 9], [["ie:storage_nickel"]], [1, 1]),
+      R("m:ie_block", "minecraft:crafting", ["ie:storage_nickel", 1], Array(9).fill(["ie:ingot_nickel"]), [3, 3]),
+      R("m:ie_block_from_slabs", "minecraft:crafting", ["ie:storage_nickel", 1], [["ie:slab_nickel"], ["ie:slab_nickel"]], [1, 2]),
+      R("m:slabs", "minecraft:crafting", ["ie:slab_nickel", 6], Array(3).fill(["nc:nickel_block"]), [3, 1]),
+      R("m:nc_block", "minecraft:crafting", ["nc:nickel_block", 1], Array(9).fill(["nc:nickel_ingot"]), [3, 3]),
+      R("m:nickel_smelt", "minecraft:smelting", ["ie:ingot_nickel", 1], [["ie:raw_nickel"]]),
+    ];
+    const src = {
+      recipesFor: async (item: string) => rs.filter((r) => r.result?.id === item),
+      inventory: async () => [],
+      tagItems: async () => [],
+      isBlock: async (item: string) => item.includes("block") || item.includes("storage") || item.includes("slab"),
+      isStorageBlock: async (item: string) => item.includes("block") || item.includes("storage"),
+    };
+    const plan = await planCraft(src, req("ie:ingot_nickel", 4));
+    expect(plan.missing.map((m) => [m.item, m.count])).toEqual([["ie:raw_nickel", 4]]);
   });
 });

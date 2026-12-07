@@ -34,6 +34,8 @@ export interface PlannerSources {
   tagItems(tag: string): Promise<string[]>;
   /** Whether the item places a block (so it can usually be found and mined). Optional: without it, nothing is. */
   isBlock?(item: string): Promise<boolean>;
+  /** Whether the item is a storage block (tag c:storage_blocks/...): gathering one counts as gathering what it holds. */
+  isStorageBlock?(item: string): Promise<boolean>;
 }
 
 export interface PlanRequest {
@@ -153,9 +155,11 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
     rest -= inv;
     if (rest <= 0) return;
 
+    let weight = 1;
     const addMissing = (reason: Missing["reason"], into: State = st) => {
       const m = into.missing.get(item);
-      into.missing.set(item, { count: (m?.count ?? 0) + rest, reason: m?.reason ?? reason });
+      const w = m?.weight ?? (reason === "gather" && weight > 1 ? weight : undefined);
+      into.missing.set(item, { count: (m?.count ?? 0) + rest, reason: m?.reason ?? reason, ...(w ? { weight: w } : {}) });
     };
     const all = await getRecipes(item);
     // A block (a log, sand) can be mined or found: when its recipes only run into loops or depth, gather it. Not a
@@ -171,14 +175,27 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
         }
       }
     }
-    const block = depth > 0 && !storage && (await isBlock(item));
+    // A vanilla item that only modded machines make (clay balls from Botania) is what vanilla players gather: a block
+    // drop, a mob drop.
+    const vanillaDrop = item.startsWith("minecraft:") && all.length > 0 && all.every((r) => !r.type.startsWith("minecraft:"));
+    const block = depth > 0 && !storage && (vanillaDrop || (await isBlock(item)));
+    // Mining a block of nickel to get nickel is mining nine ingots' worth: weigh it as what it holds.
+    if (block && !vanillaDrop && src.isStorageBlock && (await src.isStorageBlock(item).catch(() => false))) {
+      const sizes = all
+        .filter((r) => r.type === "minecraft:crafting" && r.ingredients.length > 1)
+        .filter((r) => r.ingredients.every((i) => i.items[0] === r.ingredients[0]!.items[0]))
+        .map((r) => r.ingredients.length);
+      weight = sizes.length > 0 ? Math.max(...sizes) : 9;
+    }
     if (depth >= req.maxDepth) return addMissing(block ? "gather" : "depth_limit");
     // Drop recipes that need something we're already in the middle of making (block <-> ingot loops).
     const candidates = all
       .filter((r) => !r.ingredients.some((i) => i.items.length > 0 && i.items.every((o) => visiting.has(o) || o === item)))
       .sort((a, b) => rank(a) - rank(b));
     // No recipe at all: an ore or other block is mined, and raw_* items are what ores drop, so say "gather".
-    if (candidates.length === 0) return addMissing(all.length > 0 ? "cycle" : block || RAW_DROP.test(item) ? "gather" : "no_recipe");
+    // Vanilla items without any recipe (string, bones, clay balls) drop from blocks or mobs: "gather" as well.
+    if (candidates.length === 0)
+      return addMissing(all.length > 0 ? "cycle" : block || RAW_DROP.test(item) || item.startsWith("minecraft:") ? "gather" : "no_recipe");
 
     // Near the root, try the top few recipes and keep the cheapest; more of them closest to the root. Packs add
     // one-ingredient conversions from other mods' items that rank first but lead nowhere (cast iron from Nautec's cast
@@ -300,6 +317,8 @@ const TRIALS_AT = [8, 6];
 interface Missing {
   count: number;
   reason: "no_recipe" | "gather" | "cycle" | "depth_limit";
+  /** Cost of gathering one, in raw items: 9 for a block of nickel (it holds nine ingots), 1 otherwise. */
+  weight?: number;
 }
 
 interface State {
@@ -359,7 +378,7 @@ function missingCost(s: State): number {
   for (const [item, m] of s.missing) {
     if (m.reason === "cycle" || m.reason === "depth_limit") c += m.count * 1000;
     else if (s.owned.has(item)) c += m.count * 0.1;
-    else c += m.reason === "gather" ? m.count : m.count * 10;
+    else c += m.reason === "gather" ? m.count * (m.weight ?? 1) : m.count * 10;
   }
   return c;
 }
