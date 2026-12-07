@@ -223,6 +223,8 @@ public final class FtbQuestsClientApi {
                 if ((boolean) call(t, "consumesResources")) to.addProperty("consumes_items", true);
             }
             if (typeId.endsWith(":checkmark") || (boolean) call(t, "consumesResources")) to.addProperty("needs_submit", true);
+            // An optional task does not hold the quest back ("make X, or build Y" quests).
+            if (Boolean.TRUE.equals(call(t, "isOptionalForProgression", team))) to.addProperty("optional", true);
             tasks.add(to);
         }
         o.add("tasks", tasks);
