@@ -218,7 +218,7 @@ public final class ActionGameTests {
                 .call("action.use_block", Json.obj("pos", pos(chest), "actor", name), r -> check(r.has("result"), "opened: " + r))
                 .call("menu.store", Json.obj("items", List.of("cobblestone"), "actor", name), r -> {
                     var o = result(r);
-                    check(o.get("stacks_stored").getAsInt() == 2 && !o.has("stacks_left"), "2 stacks stored: " + o);
+                    check(o.get("stored").getAsInt() == 74 && !o.has("left_in_inventory"), "74 stored: " + o);
                     check(o.getAsJsonObject("inventory_change").get("minecraft:cobblestone").getAsInt() == -74, "74 cobblestone gone: " + o);
                 })
                 .run("in the chest", () -> {

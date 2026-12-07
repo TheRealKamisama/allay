@@ -19,6 +19,7 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.CraftingMenu;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeType;
@@ -70,8 +71,8 @@ public final class MenuApi {
         r.register(RpcMethod.<Ctx>builder("menu.store")
                 .scope(Scope.ACT)
                 .desc("Shift-click every inventory stack matching 'items' (id, #tag or substring) into the open container "
-                        + "(chest, barrel, machine) in one call. Returns the inventory change and how many stacks did not "
-                        + "fit. Hotbar slots are included.")
+                        + "(chest, barrel, machine) in one call. Returns how many items were stored, the inventory change, and "
+                        + "left_in_inventory when not all fit. Hotbar slots are included.")
                 .params(Schema.object()
                         .req("items", Schema.array(Schema.str()), "What to store, e.g. ['pebbles', '#c:raw_materials']"))
                 .actor()
@@ -168,15 +169,20 @@ public final class MenuApi {
             }
         };
         return ActionApi.start(c, new MenuSettleTask(a, "menu_store", clicks, () -> {
-            int left = 0;
-            for (int i : clicked) if (i < menu.slots.size() && menu.getSlot(i).hasItem() && want.test(menu.getSlot(i).getItem())) left++;
+            // Judge by the inventory, not the clicked slots: a shift-click the container refuses can still move the
+            // stack between the main inventory and the hotbar.
+            JsonObject diff = dev.allay.actor.Inv.diff(before, dev.allay.actor.Inv.counts(p));
+            int stored = 0, left = 0;
+            for (var e : diff.entrySet()) if (e.getValue().getAsInt() < 0) stored -= e.getValue().getAsInt();
+            for (ItemStack st : p.getInventory().items) if (!st.isEmpty() && want.test(st)) left += st.getCount();
             JsonObject o = new JsonObject();
-            o.addProperty("stacks_stored", clicked.size() - left);
+            o.addProperty("stored", stored);
             if (left > 0) {
-                o.addProperty("stacks_left", left);
-                o.addProperty("note", "the container is full or does not accept these items");
+                o.addProperty("left_in_inventory", left);
+                o.addProperty("note", stored == 0 ? "the container is full or does not accept these items"
+                        : "the container took only part (full, or it limits what each slot holds)");
             }
-            o.add("inventory_change", dev.allay.actor.Inv.diff(before, dev.allay.actor.Inv.counts(p)));
+            o.add("inventory_change", diff);
             return o;
         }), 10);
     }
