@@ -87,7 +87,7 @@ Point `ALLAY_CONFIG` at it, or keep it in the working directory.
 
 `menu_get` and `world_inspect` work on any machine, but a mod's raw numbers ("data[2] = 120") carry no names.
 An adapter is a small JSON file that names them. Allay ships adapters for vanilla furnaces, the brewing
-stand, campfires and the FTB water strainer. Put your own in `config/allaymcp/adapters/*.json`, then run `adapters_list` with `reload: true`:
+stand, campfires, the FTB water strainer and the Tempered Glass Jar. Put your own in `config/allaymcp/adapters/*.json`, then run `adapters_list` with `reload: true`:
 
 ```json
 {

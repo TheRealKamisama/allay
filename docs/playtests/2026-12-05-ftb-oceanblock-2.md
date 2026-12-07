@@ -138,6 +138,15 @@ Same instance and world, client relaunched with the fixes from session 1. Screen
 | 73 | `readsBlocksAreasAndRegistries` GameTest failed now and then waiting for `world.block` | The test client queued sends that raced; `WebSocket.sendText` allows one outstanding send, and the loser vanished. Sends are now chained | 3 clean runs |
 | 74 | Campfire results pop out with random velocity: 2 of 4 tempered glass bounced into the sea and drifted away | Not changed (vanilla behaviour). The adapter notes say so; use the furnace when the campfire is near water | n/a |
 | 75 | Smelting Upgrades stayed "in progress" after the Cast Iron Furnace: the quest says "either a cast iron furnace or a Jumbo Furnace", but `quests_get` showed three plain tasks, so it looked like 27 furnaces were also required | Tasks that don't hold the quest back are marked `optional: true`. Here both furnace tasks are optional and only the Checkmark is required (`quests_submit`) | In game |
+| 76 | `recipes_uses` on an iron cluster did not find the Tempered Glass Jar's recipe, so the agent could not learn how the jar works: FTB Stuff lists its inputs as `{"tag": "c:raw_materials/iron", "count": 1}` in its own fields | The recipe index expands item tags under input keys; such recipes list `inputs` | In game |
+| 77 | Hammer recipes reported 1 gravel for a compressed cobblestone; the recipe's own `results` say 9 | Result counts are read from the recipe's output fields | Unit test + in game |
+| 78 | After hammering, mining dirt without naming a tool kept the hammer in hand (no tool beats a hand on dirt), which crushed the dirt into sand | A held hammer is swapped for something harmless when no tool is better | In game (a plank mined with pebbles in hand) |
+| 79 | `action_mine` reported `inventory_change: {}` although the drop arrived a moment later. Another drop fell through a gap in the deck and sank, unreported | Mining waits up to a second for the pickup, and says when nothing arrived (drop fell through a gap or into water) | In game |
+| 80 | **Every move failed `stuck` while pressed against a fence post**: the body's centre lay in the fence's cell, so the post became the first waypoint | Paths start from a standable cell the body overlaps; "standing on" a block needs the feet to rest on its collision, not beside it | GameTest (fails without the fix) + in game |
+| 81 | 9 gravel left on the deck while I ran GameTests despawned (items last 5 minutes) | Agent lesson: collect right away | n/a |
+| 82 | The jar needs its "Mix" button pressed once per cluster, and its results pop out as drops; one ingot sank 15 blocks and floated back up | Built-in jar adapter (`process_ticks`, `ticks_left`) with notes on Mix, heat and drops | In game |
+| 83 | The iron sluice could not be placed facing the chest: `action_place` aims at the clicked face, so the facing was whatever that view gave | `action_place state={"facing": "west"}` chooses face and look direction from the block's own placement logic (as blueprints did) | In game |
+| 84 | Right after joining, `action_mine` failed `already_air` on a block that was there: the chunk had not arrived, and the client reads missing chunks as air | Mine, place and use_block fail with `not_loaded` instead; the relaunch script waits for a known block | In game |
 | 53 | `action_place` once failed with `no_support` on top of a closed trapdoor right after a world load; the same call worked later | Not reproduced | |
 | 28 | `action_use_item` holds for 40 ticks by default; Simple Tomb's grave key needs 86 to teleport | None needed: `hold_ticks` exists. Found by reading the item's code, which an agent can't do | n/a |
 
@@ -205,3 +214,13 @@ on three sides with cobblestone and stood on the fourth: all 4 cast iron ingots 
 `optional` flags the quest made sense: tick the Checkmark (claimed). The placed Cast Iron Furnace uses the vanilla furnace
 menu, so the furnace adapter covers it: `cook_total` 100, twice vanilla speed. It is now smelting the 27 copper chunks.
 Screenshots `28`–`29`.
+
+That's A Lot Of Iron (an iron sluice and an iron mesh: 7 ingots and 2 nuggets). The quest text said the jar turns ore
+clusters into whole ingots; `recipes_uses` found the jar recipe only after fix #76: a raw iron cluster at a "hot"
+source. The lit campfire counts (efficiency 0.5), and 4 iron chunks craft a cluster. So: 256 stone pebbles from the full
+strainer, diorite pebbles hammered into cobblestone, 5 compressed cobblestone hammered into 9 gravel each (#77), 45
+gravel through the oak sluice for 18 iron chunks, 9 more gravel (the first 9 despawned, #81), 21 chunks into 5 clusters,
+plus 2 from the A Slow Burn reward. The jar on the campfire made 7 ingots, one Mix each (#82). Then a cloth mesh, the iron
+mesh, a chain, a new oak sluice and the iron sluice (claimed: XP, a loot crate). The iron sluice replaced the oak one,
+turned toward the chest with the new `state` option (#83), with the iron mesh in it: 9 gravel gave 6 iron chunks (0.67 a
+gravel, against 0.41 in the oak sluice) plus copper, osmium, tin, lead and tiny coal. Screenshot `30`.
