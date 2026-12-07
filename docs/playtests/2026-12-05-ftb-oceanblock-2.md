@@ -137,6 +137,7 @@ Same instance and world, client relaunched with the fixes from session 1. Screen
 | 72 | **Movement on slabs and campfires only worked by luck**: a waypoint counted as reached only with the feet less than 0.4 below its block, but on a slab they sit 0.5 below and on a campfire 0.56. Moves "arrived" in mid-air (y 193.61 over a deck at 192.5), and boxed in on a campfire by a wall, the agent got stuck again and again. The pathfinder also planned a jump from the campfire onto a full block 1.56 higher | Waypoints and arrival use the floor height (collision top of the block below). Step-ups need a rise of at most 1.2. Arrival waits for landing. Stuck errors name the waypoint (`next_waypoint`), which is what found the bad step-up | GameTest (slab beside a tower) + in game |
 | 73 | `readsBlocksAreasAndRegistries` GameTest failed now and then waiting for `world.block` | The test client queued sends that raced; `WebSocket.sendText` allows one outstanding send, and the loser vanished. Sends are now chained | 3 clean runs |
 | 74 | Campfire results pop out with random velocity: 2 of 4 tempered glass bounced into the sea and drifted away | Not changed (vanilla behaviour). The adapter notes say so; use the furnace when the campfire is near water | n/a |
+| 75 | Smelting Upgrades stayed "in progress" after the Cast Iron Furnace: the quest says "either a cast iron furnace or a Jumbo Furnace", but `quests_get` showed three plain tasks, so it looked like 27 furnaces were also required | Tasks that don't hold the quest back are marked `optional: true`. Here both furnace tasks are optional and only the Checkmark is required (`quests_submit`) | In game |
 | 53 | `action_place` once failed with `no_support` on top of a closed trapdoor right after a world load; the same call worked later | Not reproduced | |
 | 28 | `action_use_item` holds for 40 ticks by default; Simple Tomb's grave key needs 86 to teleport | None needed: `hold_ticks` exists. Found by reading the item's code, which an agent can't do | n/a |
 
@@ -196,3 +197,11 @@ Chasing the lost glass exposed the slab/campfire movement bug (#72): a screensho
 deck showed the agent boxed in on an unlit campfire between the tree's dirt and a dripper at head height.
 
 Screenshots `24`–`27`: on the upper deck at night, the cast iron ingot, tempered glass on the campfire, the jar.
+
+Smelting Upgrades: the planner priced the Cast Iron Furnace at 4 cast iron ingots, 4 compressed cobblestone and a
+furnace, about 174 stone pebbles. The full water strainer held 256, so it was emptied (it had stopped working). The
+pebbles made 44 cobblestone, then the compressed blocks and the furnace. Learning from #74, the agent walled the campfire
+on three sides with cobblestone and stood on the fourth: all 4 cast iron ingots landed at its feet. With the new
+`optional` flags the quest made sense: tick the Checkmark (claimed). The placed Cast Iron Furnace uses the vanilla furnace
+menu, so the furnace adapter covers it: `cook_total` 100, twice vanilla speed. It is now smelting the 27 copper chunks.
+Screenshots `28`–`29`.
