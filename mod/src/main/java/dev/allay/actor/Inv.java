@@ -68,10 +68,18 @@ public final class Inv {
                 return true;
             }
         }
-        for (int i = 9; i < 36; i++) {
-            if (p.getInventory().getItem(i).isEmpty()) {
-                if (p.containerMenu != p.inventoryMenu) a.closeMenu();
-                a.clickSlot(i, p.getInventory().selected, ClickType.SWAP);
+        // No empty hotbar slot: move a hotbar stack into the main inventory. Packs can lock a slot (a guide book in
+        // slot 0), so check that the swap happened and try the next slot.
+        int free = -1;
+        for (int i = 9; i < 36 && free < 0; i++) if (p.getInventory().getItem(i).isEmpty()) free = i;
+        if (free < 0) return false;
+        if (p.containerMenu != p.inventoryMenu) a.closeMenu();
+        int sel = p.getInventory().selected;
+        for (int k = 0; k < 9; k++) {
+            int h = (sel + k) % 9;
+            a.clickSlot(free, h, ClickType.SWAP);
+            if (p.getInventory().getItem(h).isEmpty()) {
+                if (h != p.getInventory().selected) a.selectHotbar(h);
                 return true;
             }
         }

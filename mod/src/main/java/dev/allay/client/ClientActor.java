@@ -131,6 +131,7 @@ public final class ClientActor implements Actor {
 
     @Override
     public boolean startBreaking(BlockPos pos, Direction face) {
+        syncSelection();
         return gm().startDestroyBlock(pos, face);
     }
 
@@ -154,6 +155,7 @@ public final class ClientActor implements Actor {
 
     @Override
     public InteractionResult useItemOn(InteractionHand hand, BlockHitResult hit) {
+        syncSelection();
         InteractionResult r = gm().useItemOn(player(), hand, hit);
         if (r.shouldSwing()) player().swing(hand);
         return r;
@@ -161,6 +163,7 @@ public final class ClientActor implements Actor {
 
     @Override
     public InteractionResult useItem(InteractionHand hand) {
+        syncSelection();
         InteractionResult r = gm().useItem(player(), hand);
         if (r.shouldSwing()) player().swing(hand);
         return r;
@@ -174,12 +177,14 @@ public final class ClientActor implements Actor {
 
     @Override
     public void attack(Entity target) {
+        syncSelection();
         gm().attack(player(), target);
         player().swing(InteractionHand.MAIN_HAND);
     }
 
     @Override
     public InteractionResult interact(Entity target, InteractionHand hand) {
+        syncSelection();
         return gm().interact(player(), target, hand);
     }
 
@@ -192,6 +197,26 @@ public final class ClientActor implements Actor {
     public void selectHotbar(int slot) {
         player().getInventory().selected = slot;
         player().connection.send(new ServerboundSetCarriedItemPacket(slot));
+        syncedFor = player();
+        syncedSlot = slot;
+    }
+
+    private @org.jetbrains.annotations.Nullable LocalPlayer syncedFor;
+    private int syncedSlot = -1;
+
+    /**
+     * Tells the server which hotbar slot is selected before the hand is used. Vanilla re-sends it only when its own
+     * cached slot changes, and right after joining a world the server can still hold another slot (seen in a modpack:
+     * the client showed slot 0, the server used slot 8 and a network tool answered the click).
+     */
+    private void syncSelection() {
+        LocalPlayer p = player();
+        int s = p.getInventory().selected;
+        if (p != syncedFor || s != syncedSlot) {
+            p.connection.send(new ServerboundSetCarriedItemPacket(s));
+            syncedFor = p;
+            syncedSlot = s;
+        }
     }
 
     @Override
