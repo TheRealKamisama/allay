@@ -164,8 +164,12 @@ public final class ActionApi {
                 .handler(ActionApi::select));
 
         r.register(act("action.drop")
-                .desc("Drop items: the held stack, or a given inventory slot (0-35). all=false drops one item.")
+                .desc("Drop (throw) items where you are looking: 'count' of an 'item' from anywhere in the inventory (to hand "
+                        + "something to another player, action_look_at them first, within a few blocks), or the held stack / a "
+                        + "given inventory slot (0-35); all=false drops one item.")
                 .params(Schema.object()
+                        .opt("item", Schema.str(), "What to drop (id, #tag or substring), with count")
+                        .opt("count", Schema.integer(1, 640, 1), "How many of 'item' (default 1)")
                         .opt("slot", Schema.integer(), "Inventory slot (default: held)")
                         .opt("all", Schema.bool(true), "Whole stack"))
                 .handler(ActionApi::drop));
@@ -301,6 +305,30 @@ public final class ActionApi {
         Actor a = c.actor();
         Player p = a.player();
         boolean all = c.p().bool("all", true);
+        if (c.p().has("item")) {
+            var want = Lookup.items(java.util.List.of(c.p().str("item")));
+            int left = c.p().integer("count", 1, 1, 640), dropped = 0;
+            if (p.containerMenu != p.inventoryMenu) a.closeMenu();
+            for (int slot = 0; slot < 36 && left > 0; slot++) {
+                ItemStack st = p.getInventory().getItem(slot);
+                if (st.isEmpty() || !want.test(st)) continue;
+                int menuSlot = slot < 9 ? 36 + slot : slot;
+                int n = st.getCount();
+                if (n <= left) {
+                    a.clickSlot(menuSlot, 1, ClickType.THROW); // the whole stack
+                    left -= n;
+                    dropped += n;
+                } else {
+                    for (int i = 0; i < left; i++) a.clickSlot(menuSlot, 0, ClickType.THROW); // one at a time
+                    dropped += left;
+                    left = 0;
+                }
+            }
+            if (dropped == 0) throw RpcException.failed("missing_item", "no " + c.p().str("item") + " in the inventory");
+            JsonObject o = Json.obj("dropped", dropped);
+            if (left > 0) o.addProperty("short_by", left);
+            return o;
+        }
         if (!c.p().has("slot")) return Json.obj("dropped", a.dropSelected(all));
         int slot = c.p().integer("slot");
         if (slot < 0 || slot > 35) throw RpcException.invalidParams("slot must be 0-35");
