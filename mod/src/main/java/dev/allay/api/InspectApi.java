@@ -43,7 +43,8 @@ public final class InspectApi {
                 .need(RpcMethod.Need.SERVER)
                 .desc("Deep, server-side look at one block: its items (any inventory), fluid tanks, energy buffer, which "
                         + "other capabilities it exposes, and optionally its saved NBT (machine state, configuration, progress). "
-                        + "Works for modded machines without opening their GUI.")
+                        + "Works for modded machines without opening their GUI. AE2 cable buses list their parts by face "
+                        + "(ae2_parts).")
                 .params(Schema.object()
                         .req("pos", Schema.pos(), "Block position")
                         .opt("side", Schema.enumOf("up", "down", "north", "south", "west", "east"), "Query capabilities from this side only")
@@ -90,6 +91,13 @@ public final class InspectApi {
         if (fluids != null) o.add("fluids", fluids);
         JsonObject energy = energyCap(level, pos, state, be, sides);
         if (energy != null) o.add("energy", energy);
+        if (be != null && net.neoforged.fml.ModList.get().isLoaded("ae2")) {
+            JsonObject parts = dev.allay.integration.ae2.Ae2Parts.parts(be);
+            if (parts != null) {
+                o.add("ae2_parts", parts);
+                o.addProperty("ae2_parts_note", "Click a part by its face: action_use_block with face=<side>.");
+            }
+        }
         List<String> other = otherCaps(level, pos, state, be);
         if (!other.isEmpty()) o.add("other_capabilities", Json.strings(other));
 
