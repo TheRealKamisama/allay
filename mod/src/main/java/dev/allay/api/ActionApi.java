@@ -115,16 +115,19 @@ public final class ActionApi {
 
         r.register(act("action.use_block")
                 .desc("Right-click a block: open a chest/machine GUI (then use menu_* tools), press a button, flip a lever, "
-                        + "or use the held/chosen item on the block (bucket, flint and steel, wrench ...). Reports the opened menu.")
+                        + "or use the held/chosen item on the block (bucket, flint and steel, wrench ...). Reports the opened menu "
+                        + "and what was 'held': without 'item' the current hand is used, and a held tool (wrench, AE2 network "
+                        + "tool) can take the click instead of the block, so pass item 'empty' to open a GUI bare-handed.")
                 .params(Schema.object()
                         .req("pos", Schema.pos(), "Block to use")
-                        .opt("item", Schema.str(), "Hold this item while using (id, #tag, substring)")
+                        .opt("item", Schema.str(), "Hold this item while using (id, #tag, substring), or 'empty' for a bare hand")
                         .opt("face", Schema.enumOf("down", "up", "north", "south", "east", "west"), "Face to click (default: facing the actor)")
                         .opt("sneak", Schema.bool(false), "Sneak-click (e.g. wrench dismantle, place on a chest)")
                         .opt("approach", Schema.bool(true), "Walk into reach first"))
                 .isLong()
                 .handler(c -> start(c, new UseBlockTask(c.actor(), WorldApi.actionPos(c, "pos"),
-                        c.p().has("face") ? dir(c.p().str("face")) : null, itemMatch(c), c.p().bool("sneak", false), c.p().bool("approach", true)), 60)));
+                        c.p().has("face") ? dir(c.p().str("face")) : null, "empty".equals(c.p().optStr("item")) ? UseBlockTask.EMPTY_HAND : itemMatch(c), c.p().bool("sneak", false),
+                        c.p().bool("approach", true)), 60)));
 
         r.register(act("action.use_item")
                 .desc("Use an item in the air: eat/drink (held until finished), throw, draw and release a bow (hold_ticks), "
@@ -264,7 +267,7 @@ public final class ActionApi {
 
     // ---- helpers ----------------------------------------------------------------------------------------------
 
-    static Object start(Ctx c, dev.allay.actor.TaskRunner.Task task, double defaultTimeout) {
+    public static Object start(Ctx c, dev.allay.actor.TaskRunner.Task task, double defaultTimeout) {
         double timeout = c.p().number("timeout_s", defaultTimeout);
         return c.actor().tasks().start(task, Math.min(timeout, 900));
     }

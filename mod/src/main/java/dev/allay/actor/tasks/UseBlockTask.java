@@ -24,7 +24,11 @@ public final class UseBlockTask implements TaskRunner.Task {
     private final Actor a;
     private final BlockPos pos;
     private final @Nullable Direction face;
+    /** Pass as the item to click with an empty hand. */
+    public static final Predicate<ItemStack> EMPTY_HAND = ItemStack::isEmpty;
+
     private final @Nullable Predicate<ItemStack> item;
+    private String heldId = "empty";
     private final boolean sneak;
     private final boolean approach;
     private @Nullable MoveTask move;
@@ -57,7 +61,9 @@ public final class UseBlockTask implements TaskRunner.Task {
                     if (move == null) move = MoveTask.reach(a, pos);
                     if (move.tick(tick) == null) return null;
                 }
-                if (item != null && !item.test(p.getMainHandItem())) {
+                if (item == EMPTY_HAND) {
+                    if (!Inv.emptyHand(a)) throw RpcException.failed("inventory_full", "no free slot to empty the hand into");
+                } else if (item != null && !item.test(p.getMainHandItem())) {
                     int slot = Inv.find(p, item);
                     if (slot < 0) throw RpcException.failed("missing_item", "the item to use is not in the inventory");
                     Inv.toHand(a, slot);
@@ -74,6 +80,7 @@ public final class UseBlockTask implements TaskRunner.Task {
                 Vec3 loc = Vec3.atCenterOf(pos).add(Vec3.atLowerCornerOf(f.getNormal()).scale(0.5));
                 a.lookAt(loc);
                 menuBefore = p.containerMenu;
+                heldId = p.getMainHandItem().isEmpty() ? "empty" : Ser.id(p.getMainHandItem());
                 result = a.useItemOn(InteractionHand.MAIN_HAND, new BlockHitResult(loc, f, pos, false));
                 if (sneak) a.stopMoving();
                 usedAt = tick;
@@ -86,6 +93,8 @@ public final class UseBlockTask implements TaskRunner.Task {
                     JsonObject o = new JsonObject();
                     o.addProperty("result", result.toString().toLowerCase());
                     o.add("block", Ser.block(a.level().getBlockState(pos), true));
+                    // Wrenches, network tools and the like answer the click themselves: say what was in hand.
+                    o.addProperty("held", heldId);
                     if (opened) o.add("menu", MenuInfo.describe(p, false));
                     return o;
                 }

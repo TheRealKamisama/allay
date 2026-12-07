@@ -56,6 +56,29 @@ public final class Inv {
     }
 
     /**
+     * Empties the main hand like a player would: select an empty hotbar slot, or move the held stack into a free
+     * inventory slot. Returns false when the inventory is full.
+     */
+    public static boolean emptyHand(Actor a) {
+        Player p = a.player();
+        if (p.getMainHandItem().isEmpty()) return true;
+        for (int i = 0; i < 9; i++) {
+            if (p.getInventory().getItem(i).isEmpty()) {
+                a.selectHotbar(i);
+                return true;
+            }
+        }
+        for (int i = 9; i < 36; i++) {
+            if (p.getInventory().getItem(i).isEmpty()) {
+                if (p.containerMenu != p.inventoryMenu) a.closeMenu();
+                a.clickSlot(i, p.getInventory().selected, ClickType.SWAP);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Best tool for a block: the fastest item that is correct for its drops. Returns -1 when no item beats the bare
      * hand, or -2 when the block needs a tool to drop anything and the inventory has none.
      */
