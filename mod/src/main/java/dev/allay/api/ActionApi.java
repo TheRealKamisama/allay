@@ -269,7 +269,7 @@ public final class ActionApi {
 
     // ---- helpers ----------------------------------------------------------------------------------------------
 
-    static Object start(Ctx c, dev.allay.actor.TaskRunner.Task task, double defaultTimeout) {
+    public static Object start(Ctx c, dev.allay.actor.TaskRunner.Task task, double defaultTimeout) {
         double timeout = c.p().number("timeout_s", defaultTimeout);
         return c.actor().tasks().start(task, Math.min(timeout, 900));
     }

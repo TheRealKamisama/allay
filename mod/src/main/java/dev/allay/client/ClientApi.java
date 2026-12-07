@@ -17,6 +17,7 @@ public final class ClientApi {
         ScreenApi.register(r);
         ScreenshotApi.register(r);
         if (net.neoforged.fml.ModList.get().isLoaded("ftbquests")) dev.allay.integration.ftbquests.FtbQuestsClientApi.register(r);
+        if (net.neoforged.fml.ModList.get().isLoaded("ae2")) dev.allay.integration.ae2.Ae2ClientApi.register(r);
         dev.allay.knowledge.KnowledgeApi.clientManagers = () -> {
             var mc = net.minecraft.client.Minecraft.getInstance();
             java.util.List<net.minecraft.server.packs.resources.ResourceManager> l = new java.util.ArrayList<>();
