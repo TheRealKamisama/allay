@@ -2,7 +2,8 @@
 
 **Let AI agents play modded Minecraft.** Allay is a NeoForge 1.21.1 mod plus an
 [MCP](https://modelcontextprotocol.io) server. Agents such as Claude observe and act in the world through
-structured data: blocks, machines, inventories, recipes, GUIs and guide books. No screenshots involved.
+structured data: blocks, machines, inventories, recipes, GUIs and guide books. Screenshots are only a
+fallback, for what the data cannot describe.
 It is built for factory and tech modpacks (Create, Mekanism, AE2, GregTech, ...), but it works on the
 game's own primitives, so most mods are understood without per-mod code.
 
@@ -46,10 +47,12 @@ names use `_` instead of `.`.
 | Actions | `action_move_to`, `action_mine`, `action_mine_many`, `action_place`, `action_use_block`, `action_use_item`, `action_attack`, `action_interact_entity`, `action_collect_items`, `action_stop` | Pathfinding, mining with tool choice, placing, using and fighting, all within player reach |
 | Menus | `menu_get`, `menu_click`, `menu_transfer`, `menu_button`, `menu_craft`, `menu_close` | Any container GUI by slot; crafting by item name |
 | Screens | `screen_get`, `screen_click`, `screen_type`, `screen_key`, `screen_scroll`, `hud_get`, `keys_list`, `keys_press` | Read and drive any mod GUI or HUD as text and widgets, and trigger mod key bindings |
+| Vision fallback | `screen_screenshot`, `screen_pick` | A picture of what the player sees (MCP image), and the block, entity, widget or slot at a point of it |
 | Quests | `quests_chapters`, `quests_list`, `quests_get`, `quests_claim`, `quests_submit` | FTB Quests progress: what is done, unlocked and claimable, task progress, claiming rewards (when FTB Quests is installed) |
 | Building | `build_blueprint`, `build_verify` | Build structures from a compact blueprint with correct orientation, then check them |
 | Bots | `bot_spawn`, `bot_list`, `bot_select`, `bot_despawn` | Server-side players driven by the agent |
-| Admin | `admin_command`, `chat_send`, `chat_command` | Commands, with vanilla permissions |
+| Chat | `chat_inbox`, `chat_send`, `chat_whisper` | Talk to other players: messages addressed to the agent, with the sender's trust level from the config |
+| Admin | `admin_command`, `chat_command` | Commands, with vanilla permissions |
 | MCP-side | `allay_status`, `allay_events`, `craft_plan`, `allay_call`, `allay_connect` | Connections, event polling, and multi-step crafting plans |
 
 ## Quick start

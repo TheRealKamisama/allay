@@ -67,9 +67,20 @@ Requests/responses are plain JSON-RPC 2.0. Server → client notifications:
 {"jsonrpc":"2.0","method":"event","params":{"type":"chat","tick":1234,"data":{...}}}
 ```
 
-Event types: `chat` (always tagged `untrusted: true`), `damage`, `death`, `menu_open`, `menu_close`,
+Event types: `chat` (always tagged `untrusted: true`), `chat_to_bot`, `damage`, `death`, `menu_open`, `menu_close`,
 `task_done`, `task_failed`, `disconnect`. Events are also buffered server-side and retrievable with
 `events.poll`.
+
+Client `chat` events carry `from` (the sender's profile name), `kind` (`chat`, `whisper`, `team`, `say`, `emote`,
+`system`), `seq`, `sender_trust` (`trusted`, `untrusted`, `ignored` or `system`, from the `[chat]` section of the client
+config) and `addressed: true` when the message is a whisper or names the player or one of its `call_names`. A bot
+reports messages addressed to it as `chat_to_bot` (with `bot`), using the server config's `[bot_chat]` lists. The MCP
+server appends addressed messages to the next tool result as a `MESSAGES` line.
+
+### Images
+
+A result with an `image` object (`{"data": <base64>, "mime": "image/jpeg"|"image/png"}`, from `screen.screenshot`) is
+returned by the MCP server as an MCP image content block followed by the rest of the result as JSON text.
 
 ### Long-running actions
 

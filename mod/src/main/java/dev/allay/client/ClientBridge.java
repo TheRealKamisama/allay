@@ -52,6 +52,10 @@ public final class ClientBridge extends GameHost {
         Api.registerCommon(b.registry);
         Api.registerServer(b.registry);
         ClientApi.register(b.registry);
+        // Server events of a singleplayer world (bots); public chat is already reported by the client itself.
+        dev.allay.server.ServerBridge.localRelay = (type, data) -> {
+            if (!type.equals("chat") && Minecraft.getInstance().getSingleplayerServer() != null) b.broadcast(type, data);
+        };
         instance = b;
         return b;
     }
@@ -215,6 +219,26 @@ public final class ClientBridge extends GameHost {
             }
             if (Tunnel.serverHasAllay()) return Tunnel.forward(m, s, p);
             return CompletableFuture.failedFuture(RpcException.unavailable("needs Allay on the server"));
+        }
+        String actorName = p.optStr("actor");
+        if (actorName != null && m.need() != RpcMethod.Need.NONE) {
+            // Naming another player: a bot spawned in this singleplayer world acts on the integrated server. Never
+            // fall back to the local player (the agent would believe the bot spoke or moved).
+            Minecraft mc = Minecraft.getInstance();
+            boolean self = mc.player != null && mc.player.getGameProfile().getName().equalsIgnoreCase(actorName);
+            if (!self) {
+                ServerRuntime rt = ServerRuntime.get();
+                var bot = rt == null || mc.getSingleplayerServer() == null ? null : rt.actors().values().stream()
+                        .filter(a -> a.isBot() && a.name().equalsIgnoreCase(actorName)).findFirst().orElse(null);
+                if (bot == null) {
+                    return CompletableFuture.failedFuture(RpcException.invalidParams("actor '" + actorName + "': no bot of that "
+                            + "name in this world; without 'actor' the call acts as you"));
+                }
+                if (m.need() == RpcMethod.Need.CLIENT) {
+                    return CompletableFuture.failedFuture(RpcException.invalidParams(m.name() + " works on your own game client only; bots have no screen"));
+                }
+                return rt.run(m, s, p, () -> bot);
+            }
         }
         return main.submit(() -> {
             Minecraft mc = Minecraft.getInstance();

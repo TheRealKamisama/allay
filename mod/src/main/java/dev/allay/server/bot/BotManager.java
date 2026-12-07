@@ -61,6 +61,7 @@ public final class BotManager {
     public static void despawn(ServerRuntime rt, ServerPlayerActor actor) {
         if (!actor.isBot()) throw RpcException.invalidParams(actor.name() + " is not a bot");
         rt.removeActor(actor.player().getUUID());
+        AllayBot.forget(actor.player().getUUID());
         ServerPlayer p = actor.player();
         p.connection.onDisconnect(new DisconnectionDetails(Component.literal("Bot removed")));
     }

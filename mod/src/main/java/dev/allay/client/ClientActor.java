@@ -246,6 +246,23 @@ public final class ClientActor implements Actor {
         player().connection.sendChat(text);
     }
 
+    /** Chat seen by the local player, classified for the agent (fed by ClientEvents). */
+    static final dev.allay.actor.ChatInbox INBOX = new dev.allay.actor.ChatInbox(new dev.allay.actor.ChatInbox.Settings() {
+        public java.util.List<? extends String> trusted() { return AllayConfig.CLIENT_CHAT_TRUSTED.get(); }
+        public java.util.List<? extends String> ignored() { return AllayConfig.CLIENT_CHAT_IGNORED.get(); }
+        public java.util.List<? extends String> callNames() { return AllayConfig.CLIENT_CHAT_CALL_NAMES.get(); }
+    });
+
+    @Override
+    public dev.allay.actor.ChatInbox inbox() {
+        return INBOX;
+    }
+
+    @Override
+    public void whisper(String to, String text) {
+        player().connection.sendCommand("msg " + to + " " + text);
+    }
+
     @Override
     public void command(String command) {
         if (!AllayConfig.CLIENT_ALLOW_COMMANDS.get()) throw RpcException.unavailable("commands are disabled in the Allay client config");

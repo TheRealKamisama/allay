@@ -65,6 +65,62 @@ public final class AllayBot extends ServerPlayer {
         entityData.set(DATA_PLAYER_MODE_CUSTOMISATION, (byte) 0x7f);
     }
 
+    // ---- chat -----------------------------------------------------------------------------------------------
+
+    private static final dev.allay.actor.ChatInbox.Settings CHAT_SETTINGS = new dev.allay.actor.ChatInbox.Settings() {
+        public java.util.List<? extends String> trusted() { return dev.allay.config.AllayConfig.BOT_CHAT_TRUSTED.get(); }
+        public java.util.List<? extends String> ignored() { return dev.allay.config.AllayConfig.BOT_CHAT_IGNORED.get(); }
+        public java.util.List<? extends String> callNames() { return dev.allay.config.AllayConfig.BOT_CHAT_CALL_NAMES.get(); }
+    };
+    /** Per bot, kept across respawns (which replace the player object). */
+    private static final java.util.Map<java.util.UUID, dev.allay.actor.ChatInbox> INBOXES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    public static dev.allay.actor.ChatInbox inbox(java.util.UUID id) {
+        return INBOXES.computeIfAbsent(id, k -> new dev.allay.actor.ChatInbox(CHAT_SETTINGS));
+    }
+
+    public static void forget(java.util.UUID id) {
+        INBOXES.remove(id);
+    }
+
+    @Override
+    public void sendChatMessage(net.minecraft.network.chat.OutgoingChatMessage message, boolean filtered,
+            net.minecraft.network.chat.ChatType.Bound bound) {
+        super.sendChatMessage(message, filtered, bound);
+        String kind = dev.allay.actor.ChatInbox.kindOf(bound.chatType().getRegisteredName());
+        if (kind == null) return;
+        String from = bound.name().getString();
+        if (message instanceof net.minecraft.network.chat.OutgoingChatMessage.Player pm) {
+            var sender = server.getPlayerList().getPlayer(pm.message().sender());
+            if (sender != null) from = sender.getGameProfile().getName();
+        }
+        record(from, kind, message.content().getString());
+    }
+
+    @Override
+    public void sendSystemMessage(net.minecraft.network.chat.Component component, boolean overlay) {
+        super.sendSystemMessage(component, overlay);
+        if (overlay) return;
+        String line = component.getString();
+        String[] parsed = dev.allay.actor.ChatInbox.parseSystemChat(line);
+        if (parsed != null) record(parsed[0], "chat", parsed[1]);
+        else record(null, "system", line);
+    }
+
+    private void record(@org.jetbrains.annotations.Nullable String from, String kind, String text) {
+        String self = getGameProfile().getName();
+        var m = inbox(getUUID()).add(from, kind, text, self);
+        // Public chat already reaches agents through ServerEvents; tell them about what is meant for this bot.
+        if (m == null || !m.addressed()) return;
+        var bridge = dev.allay.server.ServerBridge.get();
+        if (bridge == null) return;
+        com.google.gson.JsonObject o = m.toJson(System.currentTimeMillis());
+        o.remove("age_s");
+        o.addProperty("bot", self);
+        o.addProperty("untrusted", true);
+        bridge.broadcast("chat_to_bot", o);
+    }
+
     @Override
     public boolean isFakePlayer() {
         // Not a FakePlayer: mods should treat bots as regular players (protections, ownership, quests ...).

@@ -235,6 +235,11 @@ public class ServerPlayerActor implements Actor {
     }
 
     @Override
+    public @org.jetbrains.annotations.Nullable dev.allay.actor.ChatInbox inbox() {
+        return player instanceof AllayBot ? AllayBot.inbox(player.getUUID()) : null;
+    }
+
+    @Override
     public void command(String command) {
         String c = command.startsWith("/") ? command.substring(1) : command;
         player.server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), c);

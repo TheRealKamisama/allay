@@ -17,6 +17,12 @@ public final class AllayConfig {
     public static final ModConfigSpec.DoubleValue CLIENT_ACT_RATE;
     public static final ModConfigSpec.BooleanValue CLIENT_NO_PAUSE;
     public static final ModConfigSpec.BooleanValue CLIENT_SHOW_TOKEN_HINT;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> CLIENT_CHAT_TRUSTED;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> CLIENT_CHAT_IGNORED;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> CLIENT_CHAT_CALL_NAMES;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> BOT_CHAT_TRUSTED;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> BOT_CHAT_IGNORED;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> BOT_CHAT_CALL_NAMES;
 
     // ---- common / server (config/allaymcp-common.toml) ------------------------------------------------------
     public static final ModConfigSpec COMMON_SPEC;
@@ -53,6 +59,14 @@ public final class AllayConfig {
         CLIENT_SHOW_TOKEN_HINT = c.comment("Show a chat hint with the token file location when joining a world.")
                 .define("show_connect_hint", true);
         c.pop();
+        c.comment("Talking to other players in multiplayer. The agent sees who is trusted but cannot change these lists.").push("chat");
+        CLIENT_CHAT_TRUSTED = c.comment("Players whose requests (whispers, messages naming the agent) the agent may act on.")
+                .defineListAllowEmpty("trusted_players", List.of(), () -> "", o -> o instanceof String);
+        CLIENT_CHAT_IGNORED = c.comment("Players whose messages are never shown to the agent as addressed to it.")
+                .defineListAllowEmpty("ignored_players", List.of(), () -> "", o -> o instanceof String);
+        CLIENT_CHAT_CALL_NAMES = c.comment("Extra names the agent answers to in public chat, besides the player name.")
+                .defineListAllowEmpty("call_names", List.of(), () -> "", o -> o instanceof String);
+        c.pop();
         CLIENT_SPEC = c.build();
 
         ModConfigSpec.Builder s = new ModConfigSpec.Builder();
@@ -71,6 +85,14 @@ public final class AllayConfig {
                 .defineListAllowEmpty("player_scopes", List.of("read"), () -> "read", o -> o instanceof String);
         TUNNEL_OP_SCOPES = s.comment("Scopes granted to operators (permission level >= 2).")
                 .defineListAllowEmpty("op_scopes", List.of("read", "act", "build", "bot", "admin"), () -> "read", o -> o instanceof String);
+        s.pop();
+        s.comment("Chat to bots (bot.spawn). The agent sees who is trusted but cannot change these lists.").push("bot_chat");
+        BOT_CHAT_TRUSTED = s.comment("Players whose requests to a bot the agent may act on.")
+                .defineListAllowEmpty("trusted_players", List.of(), () -> "", o -> o instanceof String);
+        BOT_CHAT_IGNORED = s.comment("Players whose messages are never shown to the agent as addressed to a bot.")
+                .defineListAllowEmpty("ignored_players", List.of(), () -> "", o -> o instanceof String);
+        BOT_CHAT_CALL_NAMES = s.comment("Extra names every bot answers to in public chat, besides its own name.")
+                .defineListAllowEmpty("call_names", List.of(), () -> "", o -> o instanceof String);
         s.pop();
         s.push("limits");
         TICK_BUDGET_MS = s.comment("Max milliseconds per tick spent on bridge requests.").defineInRange("tick_budget_ms", 8, 1, 50);

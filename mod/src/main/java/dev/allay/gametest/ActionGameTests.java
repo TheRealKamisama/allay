@@ -199,6 +199,30 @@ public final class ActionGameTests {
                 .await(helper);
     }
 
+    @GameTest(template = "floor_8", timeoutTicks = 400, batch = "chat")
+    public static void botsWhisperAndNameEachOther(GameTestHelper helper) {
+        String a = "AllayTalkA", b = "AllayTalkB";
+        new Script()
+                .call("bot.spawn", Json.obj("name", a, "pos", vec(helper.absolutePos(new BlockPos(2, 2, 2)))), r -> check(r.has("result"), "spawned A"))
+                .call("bot.spawn", Json.obj("name", b, "pos", vec(helper.absolutePos(new BlockPos(4, 2, 2)))), r -> check(r.has("result"), "spawned B"))
+                .call("chat.whisper", Json.obj("actor", b, "to", a, "text", "could you bring 4 logs?"), r -> check(r.has("result"), "whispered"))
+                .call("chat.send", Json.obj("actor", b, "text", "hello @AllayTalkA"), r -> check(r.has("result"), "said"))
+                .call("chat.send", Json.obj("actor", b, "text", "nice weather"), r -> check(r.has("result"), "small talk"))
+                .call("chat.whisper", Json.obj("actor", b, "to", "not a name", "text", "x"), r -> check(r.has("error"), "bad name rejected"))
+                .call("chat.inbox", Json.obj("actor", a), r -> {
+                    var msgs = result(r).getAsJsonArray("messages");
+                    check(msgs.size() == 2, "two messages for A: " + r);
+                    var w = msgs.get(0).getAsJsonObject();
+                    check(w.get("from").getAsString().equals(b) && w.get("kind").getAsString().equals("whisper")
+                            && w.get("text").getAsString().equals("could you bring 4 logs?"), "the whisper, undecorated: " + w);
+                    check(w.get("sender_trust").getAsString().equals("untrusted"), "not trusted by default: " + w);
+                    check(msgs.get(1).getAsJsonObject().get("text").getAsString().equals("hello @AllayTalkA"), "the mention: " + msgs.get(1));
+                })
+                .call("bot.despawn", Json.obj("name", a), r -> check(result(r).has("despawned"), "despawned A"))
+                .call("bot.despawn", Json.obj("name", b), r -> check(result(r).has("despawned"), "despawned B"))
+                .await(helper);
+    }
+
     @GameTest(template = "floor_8", timeoutTicks = 400)
     public static void botMethodsValidateInput(GameTestHelper helper) {
         new Script()

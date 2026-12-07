@@ -114,4 +114,14 @@ public interface Actor {
     void chat(String text);
 
     void command(String command);
+
+    /** A private message to one player (/msg). Allowed even when general commands are disabled. */
+    default void whisper(String to, String text) {
+        command("msg " + to + " " + text);
+    }
+
+    /** What other players said to this actor, or null where nothing is recorded (an admin-driven real player). */
+    default @org.jetbrains.annotations.Nullable ChatInbox inbox() {
+        return null;
+    }
 }

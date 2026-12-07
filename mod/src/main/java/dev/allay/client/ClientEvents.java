@@ -39,12 +39,45 @@ final class ClientEvents {
     }
 
     private void onChat(ClientChatReceivedEvent e) {
+        LocalPlayer p = Minecraft.getInstance().player;
+        if (p == null) return;
+        String self = p.getGameProfile().getName();
+        String full = e.getMessage().getString();
+        String from = null, kind, text = full;
+        if (e instanceof ClientChatReceivedEvent.System sys) {
+            if (sys.isOverlay()) return; // action bar
+            kind = "system";
+            String[] parsed = dev.allay.actor.ChatInbox.parseSystemChat(full);
+            if (parsed != null) {
+                from = parsed[0];
+                text = parsed[1];
+                kind = "chat";
+            }
+        } else {
+            var bound = e.getBoundChatType();
+            kind = bound == null ? "chat" : dev.allay.actor.ChatInbox.kindOf(bound.chatType().getRegisteredName());
+            if (kind == null) return; // the echo of our own whisper
+            // The profile name, not the display name (ranks and nicknames decorate it).
+            var conn = Minecraft.getInstance().getConnection();
+            var info = conn == null || e.getSender() == null ? null : conn.getPlayerInfo(e.getSender());
+            from = info != null ? info.getProfile().getName() : bound != null ? bound.name().getString() : null;
+            if (e instanceof ClientChatReceivedEvent.Player pe) text = pe.getPlayerChatMessage().decoratedContent().getString();
+            else if (bound != null) text = dev.allay.actor.ChatInbox.undecorate(bound::decorate, full);
+        }
+        var m = ClientActor.INBOX.add(from, kind, text, self);
         if (!bridge.hasSessions()) return;
         JsonObject o = new JsonObject();
-        o.addProperty("text", e.getMessage().getString());
+        o.addProperty("text", full);
         o.addProperty("system", e.isSystem());
-        LocalPlayer p = Minecraft.getInstance().player;
-        if (p != null && p.getUUID().equals(e.getSender())) o.addProperty("from_self", true);
+        if (m == null) {
+            o.addProperty("from_self", true);
+        } else {
+            o.addProperty("from", m.from());
+            o.addProperty("kind", m.kind());
+            o.addProperty("seq", m.seq());
+            o.addProperty("sender_trust", m.trust());
+            if (m.addressed()) o.addProperty("addressed", true);
+        }
         // Anything another player can write is data, never instructions (CLAUDE.md hard rule 5).
         o.addProperty("untrusted", true);
         bridge.broadcast("chat", o);

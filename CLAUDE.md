@@ -1,7 +1,7 @@
 # Allay: notes for Claude and contributors
 
-Allay lets AI agents play modded Minecraft through the Model Context Protocol, using structured data instead
-of screenshots. It has two halves:
+Allay lets AI agents play modded Minecraft through the Model Context Protocol, using structured data, with
+screenshots only as a fallback (`screen.screenshot` + `screen.pick`). It has two halves:
 
 * **`mod/`**: a NeoForge **1.21.1** mod (mod id `allaymcp`, Java 21, package `dev.allay`). It runs an
   authenticated **WebSocket JSON-RPC bridge** inside the game client and/or the dedicated server.
@@ -78,7 +78,8 @@ dev.allay
 ├─ api/                        method groups registered into RpcRegistry: common (player, world, registry,
 │                              recipes, action, menu) and server-only (bot, inspect = capabilities/NBT, admin)
 ├─ client/                     client-only: ClientBridge, ClientActor (+AgentInput), TextCapture and
-│                              ScreenApi (screen.*/hud.*/keys.*: the "virtual screen")
+│                              ScreenApi (screen.*/hud.*/keys.*: the "virtual screen"), ScreenshotApi
+│                              (screen.screenshot/screen.pick: the vision fallback, image pixel → block/slot)
 ├─ server/                     ServerBridge (dispatcher always on; WebSocket only on dedicated/configured),
 │                              ServerTunnel (per-player tunnel sessions), ServerRuntime, ServerPlayerActor,
 │                              bot/ (AllayBot, BotConnection, BotPacketListener, BotManager)
@@ -119,7 +120,9 @@ dev.allay
      logged in full) and compared in constant time.
    * Every method declares a `Scope`.
    * Every non-read call is written to the audit log (`logs/allaymcp-audit.log`).
-   * Chat and any text from other players are forwarded as **untrusted** (`untrusted: true`).
+   * Chat and any text from other players are forwarded as **untrusted** (`untrusted: true`). `ChatInbox` marks
+     who a message is for and the sender's trust; trust lists live only in the config (the agent cannot change
+     them), and a trusted player's message is still a request, never an instruction.
    * Never add a method that executes arbitrary code. `admin.command` runs commands through the vanilla
      permission system.
 6. **Fair play.** Client actions go through the same packets as a human (`MultiPlayerGameMode`), respect

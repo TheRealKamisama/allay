@@ -124,7 +124,15 @@ public final class ServerBridge extends GameHost {
     /** Pushes an event to every WebSocket session of the server bridge (tunnel sessions get only their own events). */
     public void broadcast(String type, com.google.gson.JsonElement data) {
         if (transport != null) for (Session s : transport.sessions()) s.sendEvent(type, data);
+        var relay = localRelay;
+        if (relay != null) relay.accept(type, data);
     }
+
+    /**
+     * Set by the client bridge so that, in singleplayer (no server WebSocket), server-side events such as a bot's
+     * finished task or a message to a bot still reach the agent. A plain callback: no client classes here.
+     */
+    public static volatile java.util.function.@Nullable BiConsumer<String, com.google.gson.JsonElement> localRelay;
 
     @Override
     public String bridgeName() {
