@@ -52,15 +52,17 @@ public final class ActionApi {
         r.register(act("action.mine")
                 .desc("Break a block like a player: walks into reach (approach), picks the best tool from the inventory "
                         + "(or the given tool), mines for the real break time, then picks up drops (collect). Reports "
-                        + "inventory change.")
+                        + "inventory change. Refuses (needs_tool) a block that would drop nothing because no correct tool is "
+                        + "in the inventory, such as a machine without a pickaxe, unless allow_no_drop=true.")
                 .params(Schema.object()
                         .req("pos", Schema.pos(), "Block to break")
                         .opt("tool", Schema.str(), "Item to break it with instead of the best tool, e.g. shears when a quest says so")
                         .opt("approach", Schema.bool(true), "Walk into reach first")
-                        .opt("collect", Schema.bool(true), "Pick up the drops"))
+                        .opt("collect", Schema.bool(true), "Pick up the drops")
+                        .opt("allow_no_drop", Schema.bool(false), "Break it even if it will drop nothing"))
                 .isLong()
                 .handler(c -> start(c, new MineTask(c.actor(), WorldApi.actionPos(c, "pos"), c.p().bool("approach", true), c.p().bool("collect", true),
-                        c.p().optStr("tool")), 90)));
+                        c.p().optStr("tool")).allowNoDrop(c.p().bool("allow_no_drop", false)), 90)));
 
         r.register(act("action.mine_many")
                 .desc("Mine up to `count` blocks matching specs near the actor (nearest first), e.g. blocks=['#minecraft:logs'] "
@@ -267,7 +269,7 @@ public final class ActionApi {
 
     // ---- helpers ----------------------------------------------------------------------------------------------
 
-    public static Object start(Ctx c, dev.allay.actor.TaskRunner.Task task, double defaultTimeout) {
+    static Object start(Ctx c, dev.allay.actor.TaskRunner.Task task, double defaultTimeout) {
         double timeout = c.p().number("timeout_s", defaultTimeout);
         return c.actor().tasks().start(task, Math.min(timeout, 900));
     }

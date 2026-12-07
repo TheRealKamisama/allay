@@ -38,6 +38,26 @@ public final class MineTask implements TaskRunner.Task {
         this(a, pos, approach, collect, null);
     }
 
+    /** Break blocks even when they will drop nothing (no correct tool in the inventory). */
+    public MineTask allowNoDrop(boolean allow) {
+        this.allowNoDrop = allow;
+        return this;
+    }
+
+    private boolean allowNoDrop;
+
+    /** "a pickaxe (iron or better)" and the like, from the block's mineable and needs_*_tool tags. */
+    static String neededTool(BlockState st) {
+        String kind = st.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_PICKAXE) ? "a pickaxe"
+                : st.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_AXE) ? "an axe"
+                : st.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_SHOVEL) ? "a shovel"
+                : st.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_HOE) ? "a hoe" : "the correct tool";
+        String tier = st.is(net.minecraft.tags.BlockTags.NEEDS_DIAMOND_TOOL) ? " (diamond or better)"
+                : st.is(net.minecraft.tags.BlockTags.NEEDS_IRON_TOOL) ? " (iron or better)"
+                : st.is(net.minecraft.tags.BlockTags.NEEDS_STONE_TOOL) ? " (stone or better)" : "";
+        return kind + tier;
+    }
+
     public MineTask(Actor a, BlockPos pos, boolean approach, boolean collect, @Nullable String toolSpec) {
         this.toolSpec = toolSpec;
         this.a = a;
@@ -103,7 +123,15 @@ public final class MineTask implements TaskRunner.Task {
                 } else {
                     int toolSlot = Inv.bestTool(p, st);
                     if (toolSlot >= 0) Inv.toHand(a, toolSlot);
-                    else if (toolSlot == -2) tool = "none (no correct tool: the block will drop nothing)";
+                    else if (toolSlot == -2) {
+                        if (!allowNoDrop) {
+                            JsonObject d = new JsonObject();
+                            d.addProperty("needs", neededTool(st));
+                            throw RpcException.failed("needs_tool", Ser.id(st) + " drops nothing without " + neededTool(st)
+                                    + " and the inventory has none: get one, or pass allow_no_drop=true to destroy it anyway", d);
+                        }
+                        tool = "none (no correct tool: the block will drop nothing)";
+                    }
                     else if (Inv.crushes(p.getMainHandItem())) {
                         // A hand is as good as any tool here, but the hammer still in hand from the last block would
                         // crush this one (dirt to sand): put something harmless in hand.
