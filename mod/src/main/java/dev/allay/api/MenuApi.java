@@ -201,6 +201,21 @@ public final class MenuApi {
     }
 
     @SuppressWarnings("unchecked")
+    /** How many of the recipe's ingredients have some matching item in the inventory (quantities ignored). */
+    private static int covered(Player p, CraftingRecipe r) {
+        int n = 0;
+        for (var ing : r.getIngredients()) {
+            if (ing.isEmpty()) continue;
+            for (net.minecraft.world.item.ItemStack st : p.getInventory().items) {
+                if (!st.isEmpty() && ing.test(st)) {
+                    n++;
+                    break;
+                }
+            }
+        }
+        return n;
+    }
+
     static Object craft(Ctx c) {
         Actor a = c.actor();
         var rm = a.level().getRecipeManager();
@@ -218,7 +233,10 @@ public final class MenuApi {
             Optional<RecipeHolder<CraftingRecipe>> best = rm.getAllRecipesFor(RecipeType.CRAFTING).stream()
                     .filter(h -> h.value().getResultItem(a.level().registryAccess()).is(item))
                     .filter(h -> table || h.value().canCraftInDimensions(2, 2))
-                    .max(Comparator.comparingInt(h -> contents.canCraft(h.value(), null) ? 1 : 0));
+                    // Craftable now first; otherwise the recipe whose ingredients the inventory covers best, so a failure
+                    // names what is really missing (a campfire short of sticks, not the straw variant).
+                    .max(Comparator.<RecipeHolder<CraftingRecipe>>comparingInt(h -> contents.canCraft(h.value(), null) ? 1 : 0)
+                            .thenComparingInt(h -> covered(p, h.value())));
             holder = best.orElseThrow(() -> RpcException.failed("no_recipe",
                     "no crafting recipe for " + BuiltInRegistries.ITEM.getKey(item) + (table ? "" : " that fits 2x2 (open a crafting table)")));
         } else {
