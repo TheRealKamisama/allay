@@ -352,6 +352,10 @@ public final class FtbQuestsClientApi {
         }
         JsonObject o = Json.obj("claimed", claimed);
         if (!skipped.isEmpty()) o.add("skipped", skipped);
+        if (claimed.isEmpty() && skipped.isEmpty()) {
+            o.addProperty("note", "nothing to claim yet. The server checks item tasks a moment after the items arrive (and "
+                    + "only then syncs the completion): if a quest should be done, call again in a second or two");
+        }
         return o;
     }
 
