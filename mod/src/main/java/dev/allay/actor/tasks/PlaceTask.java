@@ -39,6 +39,13 @@ public final class PlaceTask implements TaskRunner.Task {
     /** Desired final state: orientation properties are matched by predicting placement from each face and rotation. */
     private @Nullable BlockState want;
     private float[] rotation;
+    /** Block state properties the agent asked for ({"facing": "west"}): applied to the held block's default state. */
+    private @Nullable java.util.Map<String, String> wantProps;
+
+    public PlaceTask withProperties(@Nullable java.util.Map<String, String> props) {
+        this.wantProps = props == null || props.isEmpty() ? null : props;
+        return this;
+    }
 
     public PlaceTask withWanted(@Nullable BlockState want) {
         this.want = want;
@@ -90,6 +97,7 @@ public final class PlaceTask implements TaskRunner.Task {
                 if (p.getMainHandItem().isEmpty()) throw RpcException.failed("empty_hand", "nothing in hand to place");
                 hit = support();
                 if (hit == null) throw RpcException.failed("no_support", "no adjacent block to place against at " + pos.toShortString());
+                if (wantProps != null) want = wantedFromProps(p.getMainHandItem());
                 if (want != null) orient(p);
                 boolean sneak = a.level().getBlockEntity(hit.getBlockPos()) != null || interactive(hit.getBlockPos());
                 aim();
@@ -221,10 +229,44 @@ public final class PlaceTask implements TaskRunner.Task {
         return null;
     }
 
+    private BlockState wantedFromProps(ItemStack held) {
+        if (!(held.getItem() instanceof net.minecraft.world.item.BlockItem bi)) {
+            throw RpcException.invalidParams("state needs a block item in hand, not " + Ser.id(held));
+        }
+        BlockState st = bi.getBlock().defaultBlockState();
+        for (var e : wantProps.entrySet()) {
+            var prop = st.getBlock().getStateDefinition().getProperty(e.getKey());
+            if (prop == null) {
+                java.util.List<String> names = st.getProperties().stream().map(net.minecraft.world.level.block.state.properties.Property::getName).toList();
+                throw RpcException.invalidParams("block " + Ser.id(st) + " has no property '" + e.getKey() + "'; it has " + names);
+            }
+            st = withValue(st, prop, e.getValue());
+        }
+        return st;
+    }
+
+    private static <T extends Comparable<T>> BlockState withValue(BlockState st,
+            net.minecraft.world.level.block.state.properties.Property<T> prop, String value) {
+        T v = prop.getValue(value).orElseThrow(() -> RpcException.invalidParams("'" + value + "' is not a value of " + prop.getName()
+                + "; values: " + prop.getPossibleValues().stream().map(prop::getName).toList()));
+        return st.setValue(prop, v);
+    }
+
+    /** Placed as wanted: every asked-for property (or, for a whole wanted state, the state itself). */
+    private boolean matches(BlockState now) {
+        if (wantProps == null) return now.equals(want);
+        if (now.getBlock() != want.getBlock()) return false;
+        for (String k : wantProps.keySet()) {
+            var prop = now.getBlock().getStateDefinition().getProperty(k);
+            if (prop == null || !now.getValue(prop).equals(want.getValue(prop))) return false;
+        }
+        return true;
+    }
+
     private JsonObject done(BlockState now) {
         JsonObject o = new JsonObject();
         o.addProperty("placed", true);
-        if (want != null && !now.equals(want)) {
+        if (want != null && !matches(now)) {
             o.addProperty("orientation_matches", false);
             o.add("wanted", Ser.block(want, true));
         }

@@ -59,7 +59,7 @@ public final class ActionApi {
                         .opt("approach", Schema.bool(true), "Walk into reach first")
                         .opt("collect", Schema.bool(true), "Pick up the drops"))
                 .isLong()
-                .handler(c -> start(c, new MineTask(c.actor(), WorldApi.pos(c, "pos"), c.p().bool("approach", true), c.p().bool("collect", true),
+                .handler(c -> start(c, new MineTask(c.actor(), WorldApi.actionPos(c, "pos"), c.p().bool("approach", true), c.p().bool("collect", true),
                         c.p().optStr("tool")), 90)));
 
         r.register(act("action.mine_many")
@@ -86,12 +86,20 @@ public final class ActionApi {
                         .opt("item", Schema.str(), "Item to place (id, #tag or substring); default: held item")
                         .opt("against", Schema.enumOf("down", "up", "north", "south", "east", "west"),
                                 "Which neighbour to click against (default: below, then sides). Affects orientation of some blocks.")
+                        .opt("state", Schema.anyObject(), "Wanted block state properties, e.g. {\"facing\": \"west\"} or "
+                                + "{\"half\": \"top\"}: the face to click and the way to look are chosen so the block's own "
+                                + "placement gives them (result says orientation_matches=false if it could not)")
                         .opt("approach", Schema.bool(true), "Walk into reach first"))
                 .isLong()
                 .handler(c -> {
                     Direction against = c.p().has("against") ? dir(c.p().str("against")) : null;
-                    return start(c, new PlaceTask(c.actor(), WorldApi.pos(c, "pos"), itemMatch(c), against == null ? null : against.getOpposite(),
-                            c.p().bool("approach", true)), 60);
+                    java.util.Map<String, String> props = null;
+                    if (c.p().has("state")) {
+                        props = new java.util.LinkedHashMap<>();
+                        for (var e : c.p().obj("state").entrySet()) props.put(e.getKey(), e.getValue().getAsString());
+                    }
+                    return start(c, new PlaceTask(c.actor(), WorldApi.actionPos(c, "pos"), itemMatch(c), against == null ? null : against.getOpposite(),
+                            c.p().bool("approach", true)).withProperties(props), 60);
                 }));
 
         r.register(act("action.pillar")
@@ -115,7 +123,7 @@ public final class ActionApi {
                         .opt("sneak", Schema.bool(false), "Sneak-click (e.g. wrench dismantle, place on a chest)")
                         .opt("approach", Schema.bool(true), "Walk into reach first"))
                 .isLong()
-                .handler(c -> start(c, new UseBlockTask(c.actor(), WorldApi.pos(c, "pos"),
+                .handler(c -> start(c, new UseBlockTask(c.actor(), WorldApi.actionPos(c, "pos"),
                         c.p().has("face") ? dir(c.p().str("face")) : null, itemMatch(c), c.p().bool("sneak", false), c.p().bool("approach", true)), 60)));
 
         r.register(act("action.use_item")

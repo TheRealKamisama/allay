@@ -415,6 +415,16 @@ public final class WorldApi {
     }
 
     public static void requireLoaded(Level l, BlockPos pos) {
-        if (!l.isLoaded(pos)) throw RpcException.failed("not_loaded", "chunk at " + pos.toShortString() + " is not loaded");
+        if (!l.isLoaded(pos)) {
+            throw RpcException.failed("not_loaded", "chunk at " + pos.toShortString() + " is not loaded (right after joining a "
+                    + "world, chunks arrive over a few seconds: try again)");
+        }
+    }
+
+    /** A position an action works on: it must be in a loaded chunk, or an unloaded chunk would read as air. */
+    public static BlockPos actionPos(Ctx c, String name) {
+        BlockPos pos = pos(c, name);
+        requireLoaded(c.actor().level(), pos);
+        return pos;
     }
 }
