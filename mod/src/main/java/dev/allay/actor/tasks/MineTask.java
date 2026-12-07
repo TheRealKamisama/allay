@@ -16,7 +16,7 @@ import org.jetbrains.annotations.Nullable;
 
 /** Approach (optional) → pick the best tool → break the block → pick up the drops (optional). */
 public final class MineTask implements TaskRunner.Task {
-    private enum Phase { APPROACH, START, BREAK, COLLECT }
+    private enum Phase { APPROACH, START, BREAK, COLLECT, SETTLE }
 
     private final Actor a;
     private final BlockPos pos;
@@ -61,6 +61,8 @@ public final class MineTask implements TaskRunner.Task {
     private boolean moved;
     private int expectedTicks = Integer.MAX_VALUE / 4;
     private boolean triedBareHand;
+    private @Nullable JsonObject collected;
+    private int settleStart;
     private float bestProgress;
     private int lastAdvance;
     private boolean treading;
@@ -102,6 +104,12 @@ public final class MineTask implements TaskRunner.Task {
                     int toolSlot = Inv.bestTool(p, st);
                     if (toolSlot >= 0) Inv.toHand(a, toolSlot);
                     else if (toolSlot == -2) tool = "none (no correct tool: the block will drop nothing)";
+                    else if (Inv.crushes(p.getMainHandItem())) {
+                        // A hand is as good as any tool here, but the hammer still in hand from the last block would
+                        // crush this one (dirt to sand): put something harmless in hand.
+                        int slot = harmlessSlot(p, st);
+                        if (slot >= 0) Inv.toHand(a, slot);
+                    }
                 }
                 // Report what is really in hand: an agent may have selected something itself.
                 net.minecraft.world.item.ItemStack held = p.getMainHandItem();
@@ -158,9 +166,22 @@ public final class MineTask implements TaskRunner.Task {
                 // Drops spawn a tick later; CollectTask waits for them.
                 Object r = collector.tick(tick);
                 if (r == null) return null;
+                collected = r instanceof JsonObject c ? c : new JsonObject();
+                phase = Phase.SETTLE;
+                settleStart = tick;
+                return null;
+            }
+            case SETTLE -> {
+                // A pickup reaches the inventory a few ticks after the item entity vanishes (and with an integrated
+                // server, a drop can appear late): wait briefly for it, so inventory_change is not reported empty.
+                if (Inv.counts(p).equals(before) && tick - settleStart < 20) return null;
                 JsonObject o = result(tick);
-                if (r instanceof JsonObject c) {
-                    for (String k : new String[] {"items_left_behind", "drops_lost", "inventory_full", "note"}) if (c.has(k)) o.add(k, c.get(k));
+                for (String k : new String[] {"items_left_behind", "drops_lost", "inventory_full", "note"}) {
+                    if (collected != null && collected.has(k)) o.add(k, collected.get(k));
+                }
+                if (Inv.counts(p).equals(before) && !o.has("note") && !tool.startsWith("none")) {
+                    o.addProperty("note", "nothing reached the inventory: the block dropped nothing, or the drop fell through a "
+                            + "gap or into water before it could be picked up (world_entities types ['minecraft:item'])");
                 }
                 return o;
             }
@@ -190,14 +211,7 @@ public final class MineTask implements TaskRunner.Task {
         a.stopBreaking();
         if (!triedBareHand && toolSpec == null && !p.getMainHandItem().isEmpty()) {
             triedBareHand = true;
-            // An empty hotbar slot, else any item that breaks like a hand (string, food) and cannot wear out.
-            BlockState st = a.level().getBlockState(pos);
-            int slot = -1;
-            for (int i = 0; i < 9 && slot < 0; i++) if (p.getInventory().getItem(i).isEmpty()) slot = i;
-            for (int i = 0; i < 36 && slot < 0; i++) {
-                net.minecraft.world.item.ItemStack s = p.getInventory().getItem(i);
-                if (!s.isDamageableItem() && s.getDestroySpeed(st) >= 1.0f && i != p.getInventory().selected) slot = i;
-            }
+            int slot = harmlessSlot(p, a.level().getBlockState(pos));
             if (slot >= 0) {
                 Inv.toHand(a, slot);
                 phase = Phase.START;
@@ -207,6 +221,16 @@ public final class MineTask implements TaskRunner.Task {
         throw RpcException.failed("not_breaking", "the block is not breaking after " + (tick - phaseStart) + " ticks (progress stuck at "
                 + Math.round(bestProgress * 100) + "%): the held item (" + Ser.id(p.getMainHandItem()) + ") or a protected area may "
                 + "prevent it; try another item in hand");
+    }
+
+    /** An empty hotbar slot, else any item that breaks like a hand (string, food) and cannot wear out; -1 if none. */
+    private static int harmlessSlot(Player p, BlockState st) {
+        for (int i = 0; i < 9; i++) if (p.getInventory().getItem(i).isEmpty()) return i;
+        for (int i = 0; i < 36; i++) {
+            net.minecraft.world.item.ItemStack s = p.getInventory().getItem(i);
+            if (!s.isEmpty() && !s.isDamageableItem() && !Inv.crushes(s) && s.getDestroySpeed(st) >= 1.0f && i != p.getInventory().selected) return i;
+        }
+        return -1;
     }
 
     @Override
