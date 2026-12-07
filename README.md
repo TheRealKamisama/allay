@@ -49,6 +49,7 @@ names use `_` instead of `.`.
 | Screens | `screen_get`, `screen_click`, `screen_type`, `screen_key`, `screen_scroll`, `hud_get`, `keys_list`, `keys_press` | Read and drive any mod GUI or HUD as text and widgets, and trigger mod key bindings |
 | Vision fallback | `screen_screenshot`, `screen_pick` | A picture of what the player sees (MCP image), and the block, entity, widget or slot at a point of it |
 | Quests | `quests_chapters`, `quests_list`, `quests_get`, `quests_claim`, `quests_submit` | FTB Quests progress: what is done, unlocked and claimable, task progress, claiming rewards (when FTB Quests is installed) |
+| Applied Energistics | `ae2_terminal`, `ae2_extract`, `ae2_craft` | What an ME network holds (from the open terminal), taking exact counts out, and autocrafting with the missing ingredients reported (when AE2 is installed) |
 | Building | `build_blueprint`, `build_verify` | Build structures from a compact blueprint with correct orientation, then check them |
 | Bots | `bot_spawn`, `bot_list`, `bot_select`, `bot_despawn` | Server-side players driven by the agent |
 | Chat | `chat_inbox`, `chat_send`, `chat_whisper` | Talk to other players: messages addressed to the agent, with the sender's trust level from the config |
@@ -87,7 +88,7 @@ Point `ALLAY_CONFIG` at it, or keep it in the working directory.
 
 `menu_get` and `world_inspect` work on any machine, but a mod's raw numbers ("data[2] = 120") carry no names.
 An adapter is a small JSON file that names them. Allay ships adapters for vanilla furnaces, the brewing
-stand, campfires, the FTB water strainer and the Tempered Glass Jar. Put your own in `config/allaymcp/adapters/*.json`, then run `adapters_list` with `reload: true`:
+stand, campfires, the FTB water strainer, the Tempered Glass Jar and the Immersive Engineering coke oven. Put your own in `config/allaymcp/adapters/*.json`, then run `adapters_list` with `reload: true`:
 
 ```json
 {
@@ -132,8 +133,8 @@ the `when` path exists.
 - [x] Universal layer: capability enumeration, guide books/quests, data-driven adapters
 - [ ] CC:Tweaked: read and type into computer terminals
 - [x] Agent helpers: blueprints with orientation matching, summaries, events, end-to-end MCP test
-- [ ] Modpack play-tests: FTB OceanBlock 2 started, see [docs/playtests](docs/playtests/); `quests.*` still to be
-  verified in game
+- [ ] Modpack play-tests, see [docs/playtests](docs/playtests/): FTB OceanBlock 2 (quests verified in game), a
+  kitchen-sink pack (AE2, Mekanism, Immersive Engineering)
 
 ## License
 

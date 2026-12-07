@@ -89,7 +89,9 @@ dev.allay
 ├─ adapters/                   data-driven machine adapters (built-ins in resources/allay_adapters, user files
 │                              in config/allaymcp/adapters) applied by menu.get and world.inspect
 ├─ integration/                optional mod integrations by reflection only (Reflect helper); ftbquests/ = quests.*
-│                              read from the client's synced quest file, claims/submits via FTB's own messages
+│                              read from the client's synced quest file, claims/submits via FTB's own messages;
+│                              ae2/ = ae2.* reads an open ME terminal's client-side repo and sends its interaction
+│                              packets (extract, autocraft)
 └─ mixin/                      PlayerListMixin (bot listener + respawn); client/: GuiGraphics/Screen/Gui
                                text capture, ScreenModifierMixin (ForcedModifiers: synthetic shift/ctrl/alt)
 ```
@@ -140,6 +142,11 @@ dev.allay
 * Mining judges progress, not time: `Actor.breakProgress()` (client: `MultiPlayerGameModeAccessor`). Modpack items can
   have zero or negative break speed (OceanBlock 2's Barrel Smasher), so a stalled break switches to a harmless item
   before failing with `not_breaking`. Drops that sink or drift away are reported as `drops_lost`.
+* Menu moves are judged after the server answered (`MenuSettleTask`): AE2 and other mods move shift-clicked items only
+  server-side. Ghost/filter slots ignore plain container clicks; `screen.click` with `slot` goes through the mod's screen.
+  `MenuInfo` marks slots `ghost` / `display` / `output` by class name.
+* `action.mine` refuses (`needs_tool`) a block that would drop nothing unless `allow_no_drop`; `CraftTask` takes each
+  result with a plain click (one craft) because a shift-click crafts everything a recipe-book fill put in the grid.
 * Handlers that can run while the game loop is blocked (screen clicks that load a world) register
   `MainThread.replyEarlyIfBlocked`, which answers `busy: true` instead of timing out.
 * `craft_plan` (`mcp/src/planner.ts`) prefers gathering a block over a recipe chain through a new modded machine, and
