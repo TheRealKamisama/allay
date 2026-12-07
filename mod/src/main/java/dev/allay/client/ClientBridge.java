@@ -54,7 +54,12 @@ public final class ClientBridge extends GameHost {
         ClientApi.register(b.registry);
         // Server events of a singleplayer world (bots); public chat is already reported by the client itself.
         dev.allay.server.ServerBridge.localRelay = (type, data) -> {
-            if (!type.equals("chat") && Minecraft.getInstance().getSingleplayerServer() != null) b.broadcast(type, data);
+            var mc = Minecraft.getInstance();
+            if (type.equals("chat") || mc.getSingleplayerServer() == null) return;
+            // What the agent itself (the local player) says to its bots is no news to it.
+            if (type.equals("chat_to_bot") && data.isJsonObject() && mc.player != null && data.getAsJsonObject().has("from")
+                    && data.getAsJsonObject().get("from").getAsString().equalsIgnoreCase(mc.player.getGameProfile().getName())) return;
+            b.broadcast(type, data);
         };
         instance = b;
         return b;
