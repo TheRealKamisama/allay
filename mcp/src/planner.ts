@@ -115,9 +115,11 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
 
   /** Pick an ingredient option: held > craftable from what we hold > craftable at all > first listed. */
   const chooseOption = async (options: string[], st: State, already: Map<string, number>) => {
-    let best = options[0]!;
+    // Among equals, vanilla items first: a tag's first member is often an obscure modded variant (apple logs).
+    const ordered = [...options.filter((o) => o.startsWith("minecraft:")), ...options.filter((o) => !o.startsWith("minecraft:"))];
+    let best = ordered[0]!;
     let bestScore = Infinity;
-    for (const o of options.slice(0, 8)) {
+    for (const o of ordered.slice(0, 8)) {
       let score: number;
       if ((st.pool.get(o) ?? 0) + (st.surplus.get(o) ?? 0) > 0 || already.has(o)) score = 0;
       else {
@@ -159,7 +161,8 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
     const candidates = all
       .filter((r) => !r.ingredients.some((i) => i.items.length > 0 && i.items.every((o) => visiting.has(o) || o === item)))
       .sort((a, b) => rank(a) - rank(b));
-    if (candidates.length === 0) return addMissing(all.length > 0 ? "cycle" : "no_recipe");
+    // No recipe at all: an ore or other block is mined, and raw_* items are what ores drop, so say "gather".
+    if (candidates.length === 0) return addMissing(all.length > 0 ? "cycle" : block || RAW_DROP.test(item) ? "gather" : "no_recipe");
 
     // Near the root, try the top few recipes and keep the cheapest; more of them closest to the root. Packs add
     // one-ingredient conversions from other mods' items that rank first but lead nowhere (cast iron from Nautec's cast
@@ -297,6 +300,9 @@ function cloneState(s: State): State {
 }
 
 const VANILLA_STATIONS = new Set(["inventory", "crafting_table", "furnace", "blast_furnace", "smoker", "campfire", "stonecutter", "smithing_table"]);
+
+/** Ore drops (raw_iron, mekanism:raw_osmium): obtained by mining, though not blocks themselves. */
+const RAW_DROP = /:raw_[a-z0-9_]+$/;
 
 function moddedStations(s: State): string[] {
   return [...new Set(s.steps.map((x) => x.station).filter((x) => !VANILLA_STATIONS.has(x)))];

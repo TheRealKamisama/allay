@@ -166,4 +166,30 @@ describe("planCraft", () => {
     expect(plan.steps.map((s) => s.recipe)).toContain("minecraft:iron_block");
     expect(plan.missing.find((m) => m.item === "minecraft:iron_block")).toBeUndefined();
   });
+
+  it("prefers vanilla tag members, gathers ores, and takes the shorter of equal routes", async () => {
+    const rs: RecipeView[] = [
+      R("m:planks", "minecraft:crafting", ["minecraft:oak_planks", 4], ["minecraft:logs"], [1, 1]),
+      R("m:infuser", "minecraft:crafting", ["mekanism:metallurgic_infuser", 1], [["minecraft:oak_planks"], ["mekanism:ingot_osmium"]], [2, 1]),
+      R("m:osmium", "minecraft:smelting", ["mekanism:ingot_osmium", 1], [["mekanism:osmium_ore"]]),
+      // Two routes to a copper ingot that cost the same raw material: one step, or two.
+      R("m:copper_from_block", "minecraft:crafting", ["minecraft:copper_ingot", 9], [["minecraft:copper_block"]], [1, 1]),
+      R("m:copper_block_smelt", "minecraft:smelting", ["minecraft:copper_block", 1], [["minecraft:raw_copper_block"]]),
+      R("m:copper_block", "minecraft:crafting", ["minecraft:copper_block", 1], Array(9).fill(["minecraft:copper_ingot"]), [3, 3]),
+      R("m:copper_smelt", "minecraft:smelting", ["minecraft:copper_ingot", 1], [["minecraft:raw_copper"]]),
+    ];
+    const src = {
+      recipesFor: async (item: string) => rs.filter((r) => r.result?.id === item),
+      inventory: async () => [],
+      tagItems: async (tag: string) => (tag === "minecraft:logs" ? ["vinery:apple_log", "minecraft:oak_log"] : []),
+      isBlock: async (item: string) => item.endsWith("_ore") || item.endsWith("_log") || item.endsWith("_block"),
+    };
+    const plan = await planCraft(src, req("mekanism:metallurgic_infuser"));
+    const missing = Object.fromEntries(plan.missing.map((m) => [m.item, m]));
+    expect(missing["minecraft:oak_log"]).toBeDefined();
+    expect(missing["vinery:apple_log"]).toBeUndefined();
+    expect(missing["mekanism:osmium_ore"]?.reason).toBe("gather");
+    const copper = await planCraft(src, req("minecraft:copper_ingot"));
+    expect(copper.missing.map((m) => m.item)).toEqual(["minecraft:raw_copper"]);
+  });
 });
