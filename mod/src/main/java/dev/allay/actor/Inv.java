@@ -68,14 +68,14 @@ public final class Inv {
                 return true;
             }
         }
-        // No empty hotbar slot: move a hotbar stack into the main inventory. Packs can lock a slot (a guide book in
-        // slot 0), so check that the swap happened and try the next slot.
+        // No empty hotbar slot: move a hotbar stack into the main inventory and select that slot. Not the selected
+        // slot first: a pack refused swapping the held item on the server, after the client had already predicted it.
         int free = -1;
         for (int i = 9; i < 36 && free < 0; i++) if (p.getInventory().getItem(i).isEmpty()) free = i;
         if (free < 0) return false;
         if (p.containerMenu != p.inventoryMenu) a.closeMenu();
         int sel = p.getInventory().selected;
-        for (int k = 0; k < 9; k++) {
+        for (int k = 1; k <= 9; k++) {
             int h = (sel + k) % 9;
             a.clickSlot(free, h, ClickType.SWAP);
             if (p.getInventory().getItem(h).isEmpty()) {

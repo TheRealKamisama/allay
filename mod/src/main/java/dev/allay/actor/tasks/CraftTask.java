@@ -98,6 +98,14 @@ public final class CraftTask implements TaskRunner.Task {
         if (step == 0) {
             if (done == 0) before = Inv.counts(p);
             if (done >= times) return settle(tick);
+            // Some packs' recipe-book fill puts several crafts' worth in the grid; the inventory alone then looks short.
+            // While the grid still shows this recipe's result, take it again without refilling.
+            ItemStack shown = menu.getSlot(0).getItem();
+            ItemStack want = recipe.value().getResultItem(a.level().registryAccess());
+            if (done > 0 && !shown.isEmpty() && !want.isEmpty() && ItemStack.isSameItem(shown, want)) {
+                step = 1;
+                return null;
+            }
             if (!fill(p, menu, gw)) {
                 if (done == 0) {
                     JsonObject missing = missing(p);
