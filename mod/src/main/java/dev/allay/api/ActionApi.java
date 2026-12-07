@@ -94,6 +94,17 @@ public final class ActionApi {
                             c.p().bool("approach", true)), 60);
                 }));
 
+        r.register(act("action.pillar")
+                .desc("Build straight up under yourself like a player (jump, place a block below, repeat) to reach a ledge, "
+                        + "roof or tree top that walking cannot. Uses dirt, cobblestone or similar unless 'item' is given. Stops "
+                        + "early at a ceiling (mine it to continue). Needs a full block to stand on, not a slab.")
+                .params(Schema.object()
+                        .req("height", Schema.integer(1, 32, 1), "Blocks to build up")
+                        .opt("item", Schema.str(), "Block to build with (id, #tag or substring)"))
+                .isLong()
+                .handler(c -> start(c, new dev.allay.actor.tasks.PillarTask(c.actor(), c.p().integer("height", 1, 1, 32), itemMatch(c)),
+                        30 + 3 * c.p().integer("height", 1, 1, 32))));
+
         r.register(act("action.use_block")
                 .desc("Right-click a block: open a chest/machine GUI (then use menu_* tools), press a button, flip a lever, "
                         + "or use the held/chosen item on the block (bucket, flint and steel, wrench ...). Reports the opened menu.")

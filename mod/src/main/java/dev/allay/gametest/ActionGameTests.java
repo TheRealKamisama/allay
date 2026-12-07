@@ -223,6 +223,34 @@ public final class ActionGameTests {
                 .await(helper);
     }
 
+    @GameTest(template = "floor_8", timeoutTicks = 600, batch = "pillar")
+    public static void botPillarsUpAndStopsAtACeiling(GameTestHelper helper) {
+        String name = "AllayPillar";
+        BlockPos start = helper.absolutePos(new BlockPos(3, 2, 3));
+        new Script()
+                .call("bot.spawn", Json.obj("name", name, "pos", vec(start), "game_mode", "survival"), r -> check(r.has("result"), "spawned"))
+                .run("give dirt (the test box's barrier ceiling is 4 blocks above the feet)", () -> {
+                    ServerPlayer p = bot(helper, name);
+                    p.getInventory().clearContent();
+                    p.getInventory().setItem(4, new ItemStack(Items.DIRT, 10));
+                })
+                .call("action.pillar", Json.obj("height", 1, "actor", name), r -> {
+                    var o = result(r);
+                    check(o.get("built").getAsInt() == 1 && o.get("height_gained").getAsInt() == 1, "built 1: " + r);
+                })
+                .call("action.pillar", Json.obj("height", 5, "actor", name), r -> {
+                    var o = result(r);
+                    check(o.get("stopped").getAsString().equals("ceiling") && o.get("built").getAsInt() == 1, "1 more, then the ceiling: " + r);
+                })
+                .run("pillar stands", () -> {
+                    for (int i = 0; i < 2; i++) {
+                        check(helper.getLevel().getBlockState(start.above(i)).is(net.minecraft.world.level.block.Blocks.DIRT), "dirt at +" + i);
+                    }
+                })
+                .call("bot.despawn", Json.obj("name", name), r -> check(result(r).has("despawned"), "despawned"))
+                .await(helper);
+    }
+
     @GameTest(template = "floor_8", timeoutTicks = 400)
     public static void botMethodsValidateInput(GameTestHelper helper) {
         new Script()

@@ -74,7 +74,7 @@ dev.allay
 ├─ exec/MainThread             per-side task queue drained in tick events with a time budget
 ├─ actor/                      Actor interface (client LocalPlayer via packets, server ServerPlayer via
 │                              game mode), PathFinder (A*), Inv helpers, tasks/ (move, mine, mine_many,
-│                              place, use_block, use_item, attack, collect, craft)
+│                              place, pillar, use_block, use_item, attack, collect, craft)
 ├─ api/                        method groups registered into RpcRegistry: common (player, world, registry,
 │                              recipes, action, menu) and server-only (bot, inspect = capabilities/NBT, admin)
 ├─ client/                     client-only: ClientBridge, ClientActor (+AgentInput), TextCapture and
