@@ -90,7 +90,11 @@ public final class CraftTask implements TaskRunner.Task {
             if (done == 0) before = Inv.counts(p);
             if (done >= times) return settle(tick);
             if (!fill(p, menu, gw)) {
-                if (done == 0) throw RpcException.failed("missing_ingredients", "not enough ingredients for " + recipe.id());
+                if (done == 0) {
+                    JsonObject missing = missing(p);
+                    throw RpcException.failed("missing_ingredients", "not enough ingredients for " + recipe.id()
+                            + (missing.isEmpty() ? "" : "; missing " + missing), missingDetail(missing));
+                }
                 // The client's inventory may lag the last craft by a few ticks: look again before stopping short.
                 if (fillRetryUntil == 0) fillRetryUntil = tick + 6;
                 if (tick < fillRetryUntil) return null;
@@ -150,6 +154,39 @@ public final class CraftTask implements TaskRunner.Task {
             a.clickSlot(src, 0, ClickType.PICKUP);
         }
         return true;
+    }
+
+    /** What one craft still lacks: {item id (an example, for tags): count}. Greedy, so a hint rather than an exact answer. */
+    private JsonObject missing(Player p) {
+        java.util.List<ItemStack> pool = new java.util.ArrayList<>();
+        for (ItemStack st : p.getInventory().items) if (!st.isEmpty()) pool.add(st.copy());
+        Map<String, Integer> lack = new java.util.LinkedHashMap<>();
+        for (Ingredient ing : recipe.value().getIngredients()) {
+            if (ing.isEmpty()) continue;
+            ItemStack use = null;
+            for (ItemStack st : pool) {
+                if (!st.isEmpty() && ing.test(st)) {
+                    use = st;
+                    break;
+                }
+            }
+            if (use != null) {
+                use.shrink(1);
+                continue;
+            }
+            ItemStack[] options = ing.getItems();
+            String name = options.length == 0 ? "?" : Ser.id(options[0]) + (options.length > 1 ? " (or similar)" : "");
+            lack.merge(name, 1, Integer::sum);
+        }
+        JsonObject o = new JsonObject();
+        lack.forEach(o::addProperty);
+        return o;
+    }
+
+    private static JsonObject missingDetail(JsonObject missing) {
+        JsonObject o = new JsonObject();
+        o.add("missing", missing);
+        return o;
     }
 
     private boolean hasIngredients(Player p) {

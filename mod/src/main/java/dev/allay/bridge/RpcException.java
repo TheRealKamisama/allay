@@ -56,4 +56,11 @@ public class RpcException extends RuntimeException {
         data.addProperty("reason", reason);
         return new RpcException(ACTION_FAILED, message, data);
     }
+
+    /** Action failure with a reason and more machine-readable detail (merged into {@code data}). */
+    public static RpcException failed(String reason, String message, com.google.gson.JsonObject detail) {
+        var data = detail.deepCopy();
+        data.addProperty("reason", reason);
+        return new RpcException(ACTION_FAILED, message, data);
+    }
 }
