@@ -9,9 +9,11 @@ export interface ToolDef {
   inputSchema: JsonSchema & { type: "object" };
 }
 
+export type ToolContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+
 export interface ToolResult {
   [key: string]: unknown;
-  content: { type: "text"; text: string }[];
+  content: ToolContent[];
   isError?: boolean;
 }
 
@@ -86,7 +88,18 @@ function cloneSchema(params: Record<string, unknown> | undefined): JsonSchema & 
   return { ...copy, type: "object", properties: (copy.properties as Record<string, unknown>) ?? {} };
 }
 
+/**
+ * A result whose `image` is `{data, mime}` (screen.screenshot) becomes an MCP image block, so the model sees the
+ * picture, followed by the rest of the result as JSON text.
+ */
 export function ok(value: unknown): ToolResult {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const { image, ...rest } = value as Record<string, unknown>;
+    const img = image as { data?: unknown; mime?: unknown } | undefined;
+    if (img && typeof img.data === "string" && typeof img.mime === "string") {
+      return { content: [{ type: "image", data: img.data, mimeType: img.mime }, { type: "text", text: JSON.stringify(rest) }] };
+    }
+  }
   return { content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }] };
 }
 

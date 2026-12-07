@@ -15,6 +15,7 @@ public final class ClientApi {
             return screen == null ? null : screen.getTitle().getString();
         };
         ScreenApi.register(r);
+        ScreenshotApi.register(r);
         if (net.neoforged.fml.ModList.get().isLoaded("ftbquests")) dev.allay.integration.ftbquests.FtbQuestsClientApi.register(r);
         dev.allay.knowledge.KnowledgeApi.clientManagers = () -> {
             var mc = net.minecraft.client.Minecraft.getInstance();
