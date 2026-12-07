@@ -1,0 +1,7 @@
+{
+  "id": "ftbstuff:tempered_jar",
+  "blocks": ["ftbstuff:tempered_jar"],
+  "menus": ["ftbstuff:tempered_jar"],
+  "data": {"0": "process_ticks", "1": "ticks_left"},
+  "notes": "Processes ftbstuff:jar recipes (recipes_for type=ftbstuff:jar, e.g. an ore cluster into an ingot) only on a heat source of the recipe's temperature: the block state says temperature=hot on a lit campfire. Put the inputs in the 3 slots (menu_store), then press the screen's Mix button (screen_get, screen_click on its widget) once per craft: one cluster per Mix. ticks_left counts down and is -1 when idle; a heat source with lower efficiency takes longer. Results pop out of the jar as dropped items and can fall into water: stand next to it and run action_collect_items."
+}
