@@ -124,6 +124,9 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
     return (idx === -1 ? req.preferTypes.length : idx) * 1000 + own + r.ingredients.length;
   };
 
+  const atHand = (r: RecipeView, st: State) =>
+    r.ingredients.every((i) => i.items.length === 0 || i.items.some((x) => (st.pool.get(x) ?? 0) + (st.surplus.get(x) ?? 0) > 0));
+
   /** Pick an ingredient option: held > craftable from what we hold > craftable at all > first listed. */
   const chooseOption = async (options: string[], st: State, already: Map<string, number>) => {
     // Among equals, vanilla items first: a tag's first member is often an obscure modded variant (apple logs).
@@ -194,7 +197,9 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
     // Drop recipes that need something we're already in the middle of making (block <-> ingot loops).
     const candidates = all
       .filter((r) => !r.ingredients.some((i) => i.items.length > 0 && i.items.every((o) => visiting.has(o) || o === item)))
-      .sort((a, b) => rank(a, item) - rank(b, item));
+      // Within a type, a recipe whose every ingredient is at hand comes first: deep in a tree only the top recipe is
+      // tried, and "fewest ingredients" picked sticks from witch hazel branches over the planks in the inventory.
+      .sort((a, b) => rank(a, item) + (atHand(a, st) ? 0 : 50) - (rank(b, item) + (atHand(b, st) ? 0 : 50)));
     // No recipe at all: an ore or other block is mined, and raw_* items are what ores drop, so say "gather".
     // Vanilla items without any recipe (string, bones, clay balls) drop from blocks or mobs: "gather" as well.
     if (candidates.length === 0)

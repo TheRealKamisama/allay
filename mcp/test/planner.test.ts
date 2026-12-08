@@ -270,4 +270,24 @@ describe("planCraft", () => {
     const plan = await planCraft(src, req("minecraft:oak_planks", 4));
     expect(plan.missing.map((m) => m.item)).toEqual(["minecraft:oak_log"]);
   });
+
+  it("deep in a tree, takes the recipe whose ingredients are at hand", async () => {
+    // a <- b <- c <- d <- stick: past the depth where several recipes are tried.
+    const rs: RecipeView[] = [
+      R("m:a", "minecraft:crafting", ["m:a", 1], [["m:b"]], [1, 1]),
+      R("m:b", "minecraft:crafting", ["m:b", 1], [["m:c"]], [1, 1]),
+      R("m:c", "minecraft:crafting", ["m:c", 1], [["m:d"]], [1, 1]),
+      R("m:d", "minecraft:crafting", ["m:d", 1], [["minecraft:stick"]], [1, 1]),
+      R("minecraft:stick_from_witch_hazel_branch", "minecraft:crafting", ["minecraft:stick", 1], [["bwg:witch_hazel_branch"]], [1, 1]),
+      R("minecraft:stick", "minecraft:crafting", ["minecraft:stick", 4], [["minecraft:oak_planks"], ["minecraft:oak_planks"]], [1, 2]),
+    ];
+    const src = {
+      recipesFor: async (item: string) => rs.filter((r) => r.result?.id === item),
+      inventory: async () => [{ id: "minecraft:oak_planks", count: 8 }],
+      tagItems: async () => [],
+    };
+    const plan = await planCraft(src, req("m:a"));
+    expect(plan.complete).toBe(true);
+    expect(plan.steps[0]!.recipe).toBe("minecraft:stick");
+  });
 });
