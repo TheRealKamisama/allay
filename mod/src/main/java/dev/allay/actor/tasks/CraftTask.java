@@ -194,7 +194,9 @@ public final class CraftTask implements TaskRunner.Task {
             a.placeRecipe(recipe, false);
             return true;
         }
-        if (!hasIngredients(p)) return false;
+        // The recipe book (StackedContents) ignores damaged items, such as a hammer that has crafted once: fill by hand
+        // whenever the inventory still holds everything.
+        if (!missing(p).isEmpty()) return false;
         // Manual path: pick up a stack, right-click one item into the grid cell, put the rest back.
         NonNullList<Ingredient> ings = recipe.value().getIngredients();
         int rw = recipe.value() instanceof ShapedRecipe s ? s.getWidth() : gridW;
