@@ -239,4 +239,20 @@ describe("planCraft", () => {
     const plan = await planCraft(src, req("ie:ingot_nickel", 4));
     expect(plan.missing.map((m) => [m.item, m.count])).toEqual([["ie:raw_nickel", 4]]);
   });
+
+  it("keeps a real recipe for a block that leaves one item to find", async () => {
+    const rs: RecipeView[] = [
+      R("m:dynamo", "minecraft:crafting", ["ie:dynamo", 1], [["ie:coil_lv"], ["minecraft:iron_ingot"]], [1, 2]),
+      R("m:coil", "minecraft:crafting", ["ie:coil_lv", 1], [["ie:wire_copper"], ["minecraft:stick"]], [1, 2]),
+    ];
+    const src = {
+      recipesFor: async (item: string) => rs.filter((r) => r.result?.id === item),
+      inventory: async () => [{ id: "minecraft:stick", count: 4 }, { id: "minecraft:iron_ingot", count: 4 }],
+      tagItems: async () => [],
+      isBlock: async (item: string) => item === "ie:coil_lv",
+    };
+    const plan = await planCraft(src, req("ie:dynamo"));
+    expect(plan.steps.map((s) => s.item)).toEqual(["ie:coil_lv", "ie:dynamo"]);
+    expect(plan.missing.map((m) => m.item)).toEqual(["ie:wire_copper"]);
+  });
 });

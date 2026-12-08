@@ -202,6 +202,7 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
     // iron, iron ingots from essences), while the real route is further down (a campfire recipe; 9 nuggets).
     const tries = depth < TRIAL_DEPTH ? candidates.slice(0, TRIALS_AT[depth] ?? MAX_TRIALS) : candidates.slice(0, 1);
     let best: State | undefined;
+    let bestRecipe: RecipeView | undefined;
     let bestCost = Infinity;
     const base = missingCost(st);
     const baseCount = missingCount(st);
@@ -213,6 +214,7 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
       if (c < bestCost) {
         bestCost = c;
         best = trial;
+        bestRecipe = recipe;
       }
       if (missingCost(trial) === base) break; // nothing new to gather: can't do better
     }
@@ -226,7 +228,10 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
       const recipeNeeds = missingCount(best) - baseCount;
       // ... or when the recipe needs a modded machine and gathering is cheaper overall (bamboo from essence).
       const newMachines = moddedStations(best).length > moddedStations(gather).length;
-      if (recipeNeeds >= 1000 || recipeNeeds === missingCount(gather) - baseCount || (newMachines && cost(gather) < cost(best)))
+      // The 1:1 trade is a one-ingredient conversion; a real recipe (an LV coil from wire and a stick) that happens to
+      // leave one item to gather is kept.
+      const conversion = (bestRecipe?.ingredients.filter((i) => i.items.length > 0).length ?? 0) === 1;
+      if (recipeNeeds >= 1000 || (conversion && recipeNeeds === missingCount(gather) - baseCount) || (newMachines && cost(gather) < cost(best)))
         best = gather;
     }
     if (best && best !== st) Object.assign(st, best);
