@@ -119,14 +119,18 @@ public final class CraftTask implements TaskRunner.Task {
                     }
                 }
                 if (any) {
-                    waitUntil = tick + 3;
+                    leftoverDeadline = tick + 40;
+                    waitUntil = tick + 2;
                     return null;
                 }
             }
             for (int i = 1; done > 0 && i <= gw * gh; i++) {
                 if (menu.getSlot(i).hasItem()) {
-                    stopNote = "stopped after " + done + " of " + times + ": the inventory is full, so "
-                            + Ser.id(menu.getSlot(i).getItem()) + " stays in the grid";
+                    // A lagging server's slot updates can undo the client's predicted move for a moment: wait for it.
+                    if (tick < leftoverDeadline) return null;
+                    ItemStack left = menu.getSlot(i).getItem();
+                    stopNote = "stopped after " + done + " of " + times + ": " + Ser.id(left) + " stays in the grid"
+                            + (Inv.fits(p, left) ? " (it did not move back to the inventory)" : " (the inventory is full)");
                     return settle(tick);
                 }
             }
@@ -288,6 +292,7 @@ public final class CraftTask implements TaskRunner.Task {
     private boolean gridCleared;
     private @Nullable String stopNote;
     private boolean leftoversMoved;
+    private int leftoverDeadline;
     private int gridSize = 4;
 
     private JsonObject result() {
