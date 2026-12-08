@@ -156,6 +156,22 @@ public final class RegistryApi {
             Block b = bi.getBlock();
             o.addProperty("places_block", BuiltInRegistries.BLOCK.getKey(b).toString());
         }
+        // A filled container (a bucket of creosote): its fluid, and what is left once emptied.
+        try {
+            var held = net.neoforged.neoforge.fluids.FluidUtil.getFluidContained(stack);
+            if (held.isPresent() && !held.get().isEmpty()) {
+                JsonObject fl = Ser.fluid(held.get());
+                var h = net.neoforged.neoforge.fluids.FluidUtil.getFluidHandler(stack.copy());
+                if (h.isPresent()) {
+                    h.get().drain(Integer.MAX_VALUE, net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE);
+                    ItemStack empty = h.get().getContainer();
+                    if (!empty.isEmpty()) fl.addProperty("empty_container", Ser.id(empty));
+                }
+                o.add("fluid", fl);
+            }
+        } catch (RuntimeException ignored) {
+            // a container whose handler needs a world
+        }
         FoodProperties food = stack.getFoodProperties(null);
         if (food != null) o.add("food", Json.obj("nutrition", food.nutrition(), "saturation", food.saturation()));
         try {

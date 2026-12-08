@@ -90,7 +90,18 @@ public final class RecipeIndex {
             } catch (RuntimeException ignored) {
                 // a few mods have non-encodable recipes
             }
-            if (json != null) collectIds(json, false, outs, ins);
+            if (json == null) json = fromFields(r, ops);
+            if (json != null) {
+                String ns = type.contains(":") ? type.substring(0, type.indexOf(':')) : "minecraft";
+                collectIds(json, false, outs, ins, ns);
+                // No output found, but a fluid: what the machine makes (IE's fermenter and squeezer: {"fluid": ...}).
+                if (outs.isEmpty() && json.isJsonObject() && json.getAsJsonObject().get("fluid") instanceof JsonObject f) {
+                    for (String id : fluidIds(f)) {
+                        ins.remove(id);
+                        outs.add(id);
+                    }
+                }
+            }
             Entry e = new Entry(h, type, outs, ins, json);
             idx.byId.put(h.id(), e);
             idx.typeCounts.merge(type, 1, Integer::sum);
@@ -101,17 +112,116 @@ public final class RecipeIndex {
         return idx;
     }
 
+    /**
+     * For a recipe its codec cannot encode (IE's fermenter on the client): its own fields as JSON, by field name, each
+     * value encoded with its type's codec (item and fluid stacks, ingredients, a class's own public CODEC, or a no-argument
+     * get() that gives an ItemStack). The output/input rules then read it like recipe JSON. Null when nothing encodes.
+     */
+    static @Nullable JsonObject fromFields(Recipe<?> r, com.mojang.serialization.DynamicOps<JsonElement> ops) {
+        JsonObject o = new JsonObject();
+        // Base classes often keep the same input or output again in a list (IE's MultiblockRecipe.inputList): skip
+        // values already seen, so nothing is counted twice.
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (Class<?> c = r.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) || o.has(f.getName())) continue;
+                try {
+                    f.setAccessible(true);
+                    JsonElement v = encodeValue(f.get(r), ops, 0);
+                    if (v == null || v.isJsonPrimitive()) {
+                        if (v != null) o.add(f.getName(), v);
+                        continue;
+                    }
+                    if (v.isJsonArray()) {
+                        JsonArray fresh = new JsonArray();
+                        for (JsonElement x : v.getAsJsonArray()) if (seen.add(x.toString())) fresh.add(x);
+                        if (!fresh.isEmpty()) o.add(f.getName(), fresh);
+                    } else if (seen.add(v.toString())) {
+                        o.add(f.getName(), v);
+                    }
+                } catch (ReflectiveOperationException | RuntimeException ignored) {
+                    // a field we cannot read
+                }
+            }
+        }
+        boolean any = o.entrySet().stream().anyMatch(e -> !e.getValue().isJsonPrimitive());
+        if (!any) return null;
+        o.addProperty("type", String.valueOf(BuiltInRegistries.RECIPE_TYPE.getKey(r.getType())));
+        o.addProperty("allay_note", "rebuilt from the recipe's fields: its codec could not encode it");
+        return o;
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static @Nullable JsonElement encodeValue(@Nullable Object v, com.mojang.serialization.DynamicOps<JsonElement> ops, int depth) {
+        if (v == null || depth > 2) return null;
+        if (v instanceof Number n) return new com.google.gson.JsonPrimitive(n);
+        if (v instanceof Boolean b) return new com.google.gson.JsonPrimitive(b);
+        if (v instanceof java.util.Optional<?> opt) return opt.map(x -> encodeValue(x, ops, depth + 1)).orElse(null);
+        if (v instanceof ItemStack st) return st.isEmpty() ? null : ItemStack.CODEC.encodeStart(ops, st).result().orElse(null);
+        if (v instanceof net.neoforged.neoforge.fluids.FluidStack fs) {
+            return fs.isEmpty() ? null : net.neoforged.neoforge.fluids.FluidStack.CODEC.encodeStart(ops, fs).result().orElse(null);
+        }
+        if (v instanceof Ingredient ing) return ing.isEmpty() ? null : Ingredient.CODEC.encodeStart(ops, ing).result().orElse(null);
+        if (v instanceof net.neoforged.neoforge.fluids.crafting.SizedFluidIngredient sf) {
+            return net.neoforged.neoforge.fluids.crafting.SizedFluidIngredient.FLAT_CODEC.encodeStart(ops, sf).result().orElse(null);
+        }
+        if (v instanceof java.util.Collection<?> list) {
+            JsonArray a = new JsonArray();
+            for (Object x : list) {
+                if (a.size() >= 16) break;
+                JsonElement e = encodeValue(x, ops, depth + 1);
+                if (e != null) a.add(e);
+            }
+            return a.isEmpty() ? null : a;
+        }
+        if (v instanceof String || v instanceof Enum<?> || v instanceof net.minecraft.world.item.crafting.RecipeType<?>) return null;
+        for (Class<?> c = v.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            try {
+                java.lang.reflect.Field cf = c.getField("CODEC");
+                if (java.lang.reflect.Modifier.isStatic(cf.getModifiers()) && cf.get(null) instanceof com.mojang.serialization.Codec codec) {
+                    JsonElement e = (JsonElement) codec.encodeStart(ops, v).result().orElse(null);
+                    if (e != null) return e;
+                }
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // no public CODEC here
+            }
+        }
+        try {
+            java.lang.reflect.Method get = v.getClass().getMethod("get");
+            if (get.getParameterCount() == 0 && ItemStack.class.isAssignableFrom(get.getReturnType())) {
+                return encodeValue(get.invoke(v), ops, depth + 1);
+            }
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // not a lazy item stack
+        }
+        return null;
+    }
+
     /** A registered fluid that is not also an item id, and not empty. */
     static boolean isFluid(ResourceLocation rl) {
         return BuiltInRegistries.FLUID.containsKey(rl) && !BuiltInRegistries.ITEM.containsKey(rl) && !rl.getPath().equals("empty");
     }
 
     /** Walks recipe JSON; item and fluid ids under output-like keys are outputs, others are inputs. */
-    private static void collectIds(JsonElement el, boolean underOutput, Set<String> outs, Set<String> ins) {
+    private static void collectIds(JsonElement el, boolean underOutput, Set<String> outs, Set<String> ins, String ns) {
         if (el.isJsonObject()) {
             for (Map.Entry<String, JsonElement> e : el.getAsJsonObject().entrySet()) {
                 boolean out = underOutput || OUTPUT_KEY.matcher(e.getKey()).matches();
                 JsonElement v = e.getValue();
+                if (v.isJsonPrimitive() && v.getAsJsonPrimitive().isNumber()) {
+                    // A fluid by-product named by its key, with the amount as value (IE's coke oven: "creosote": 500).
+                    ResourceLocation rl = ResourceLocation.tryParse(ns + ":" + e.getKey());
+                    if (rl != null && isFluid(rl)) outs.add(rl.toString());
+                    continue;
+                }
+                if (e.getKey().equals("tag") && v.isJsonPrimitive() && v.getAsJsonPrimitive().isString()) {
+                    // A fluid tag ({"tag": "c:creosote", "amount": 8}): its fluids.
+                    List<String> fl = fluidTag(v.getAsString());
+                    if (!fl.isEmpty()) {
+                        (out ? outs : ins).addAll(fl);
+                        continue;
+                    }
+                }
                 if (v.isJsonPrimitive() && v.getAsJsonPrimitive().isString()
                         && (e.getKey().equals("id") || e.getKey().equals("item") || e.getKey().equals("fluid")
                                 || OUTPUT_KEY.matcher(e.getKey()).matches())) {
@@ -139,12 +249,71 @@ public final class RecipeIndex {
                         }
                     }
                 } else {
-                    collectIds(v, out, outs, ins);
+                    collectIds(v, out, outs, ins, ns);
                 }
             }
         } else if (el.isJsonArray()) {
-            for (JsonElement x : el.getAsJsonArray()) collectIds(x, underOutput, outs, ins);
+            for (JsonElement x : el.getAsJsonArray()) collectIds(x, underOutput, outs, ins, ns);
         }
+    }
+
+    /** The fluids of a fluid tag (up to 8), empty if there is no such tag. */
+    static List<String> fluidTag(String tag) {
+        List<String> out = new ArrayList<>();
+        ResourceLocation rl = ResourceLocation.tryParse(tag.replaceFirst("^#", ""));
+        if (rl == null) return out;
+        var t = BuiltInRegistries.FLUID.getTag(net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.FLUID, rl));
+        if (t.isEmpty()) return out;
+        for (var h : t.get()) {
+            if (out.size() >= 8) break;
+            ResourceLocation id = BuiltInRegistries.FLUID.getKey(h.value());
+            // Source fluids only: "flowing_*" variants are not what tanks hold.
+            if (isFluid(id) && !id.getPath().startsWith("flowing")) out.add(id.toString());
+        }
+        return out;
+    }
+
+    /** Fluid ids of a {"id"|"fluid": id} or {"tag": fluid tag} object. */
+    private static List<String> fluidIds(JsonObject o) {
+        for (String k : new String[] {"id", "fluid"}) {
+            if (o.get(k) instanceof com.google.gson.JsonPrimitive pr && pr.isString()) {
+                ResourceLocation rl = ResourceLocation.tryParse(pr.getAsString());
+                if (rl != null && isFluid(rl)) return List.of(rl.toString());
+            }
+        }
+        if (o.get("tag") instanceof com.google.gson.JsonPrimitive pr && pr.isString()) return fluidTag(pr.getAsString());
+        return List.of();
+    }
+
+    /**
+     * How many mB of a fluid a recipe makes: an object naming it ({"id": ..., "amount": n}, a fluid tag holding it), or
+     * a key named after it with a number (IE's "creosote": 500). 0 when not found.
+     */
+    static int fluidAmount(JsonElement el, String fluid, String ns) {
+        if (el.isJsonArray()) {
+            for (JsonElement x : el.getAsJsonArray()) {
+                int n = fluidAmount(x, fluid, ns);
+                if (n > 0) return n;
+            }
+        } else if (el.isJsonObject()) {
+            JsonObject o = el.getAsJsonObject();
+            int own = Math.max(intOf(o, "amount"), intOf(o, "count"));
+            if (own > 0) {
+                // The fluid named here, or by a wrapped child (NuclearCraft: {"ingredient": {"fluid": id}, "amount": 144}).
+                boolean names = fluidIds(o).contains(fluid);
+                for (Map.Entry<String, JsonElement> e : o.entrySet()) {
+                    if (!names && e.getValue() instanceof JsonObject child) names = fluidIds(child).contains(fluid);
+                }
+                if (names) return own;
+            }
+            for (Map.Entry<String, JsonElement> e : o.entrySet()) {
+                JsonElement v = e.getValue();
+                if (v.isJsonPrimitive() && v.getAsJsonPrimitive().isNumber() && fluid.equals(ns + ":" + e.getKey())) return v.getAsInt();
+                int n = fluidAmount(v, fluid, ns);
+                if (n > 0) return n;
+            }
+        }
+        return 0;
     }
 
     public List<Entry> producing(String itemId) {
@@ -184,7 +353,13 @@ public final class RecipeIndex {
         } else if (!e.outputs().isEmpty()) {
             // An item output before a fluid one: callers match "result" against the item they want.
             String first = e.outputs().stream().filter(RecipeIndex::isItem).findFirst().orElse(e.outputs().iterator().next());
-            o.add("result", dev.allay.bridge.Json.obj("id", first, "count", e.json() == null ? 1 : outputCount(e.json(), first, false)));
+            ResourceLocation firstRl = ResourceLocation.tryParse(first);
+            if (firstRl != null && isFluid(firstRl) && e.json() != null) {
+                String ns = e.type().contains(":") ? e.type().substring(0, e.type().indexOf(':')) : "minecraft";
+                o.add("result", dev.allay.bridge.Json.obj("id", first, "count", Math.max(1, fluidAmount(e.json(), first, ns)), "fluid", true));
+            } else {
+                o.add("result", dev.allay.bridge.Json.obj("id", first, "count", e.json() == null ? 1 : outputCount(e.json(), first, false)));
+            }
             if (e.outputs().size() > 1) o.add("outputs", dev.allay.bridge.Json.strings(e.outputs()));
         }
         JsonArray ings = new JsonArray();
@@ -201,9 +376,18 @@ public final class RecipeIndex {
             // A modded machine recipe with its own input fields: read them as ingredients with counts. Some list only
             // part of their inputs in getIngredients (IE's blueprint recipes leave out the sized ones), so the JSON wins
             // when it names more.
-            JsonArray fromJson = machineIngredients(e.json(), other, RecipeIndex::isItem, id -> tagItems(id, 8));
-            if (fromJson.size() > ings.size()) ings = fromJson;
-            else other = new JsonArray();
+            JsonArray fromJson = machineIngredients(e.json(), other, RecipeIndex::isItem, id -> tagItems(id, 8), RecipeIndex::fluidTag);
+            // A fluid the recipe makes (the fermenter's {"fluid": ...}) is not an input.
+            for (int i = other.size() - 1; i >= 0; i--) {
+                if (other.get(i) instanceof JsonObject x && x.has("fluid") && e.outputs().contains(x.get("fluid").getAsString())) other.remove(i);
+            }
+            // Non-item inputs (fluids, chemicals) are kept either way: getIngredients never lists them. Ids of unknown kind
+            // only when the JSON's inputs are used.
+            if (fromJson.size() > ings.size()) {
+                ings = fromJson;
+            } else {
+                for (int i = other.size() - 1; i >= 0; i--) if (other.get(i) instanceof JsonObject x && x.has("fluid_or_other")) other.remove(i);
+            }
         }
         if (e.json() != null && e.type().equals("immersiveengineering:blueprint") && e.json().isJsonObject()
                 && e.json().getAsJsonObject().has("category")) {
@@ -256,32 +440,69 @@ public final class RecipeIndex {
      */
     static JsonArray machineIngredients(JsonElement json, JsonArray other, java.util.function.Predicate<String> isItem,
             java.util.function.Function<String, List<String>> tagItems) {
+        return machineIngredients(json, other, isItem, tagItems, t -> List.of());
+    }
+
+    /** As above, with {@code fluidTags} naming the fluids of a fluid tag (inputs like {"tag": "c:creosote", "amount": 8}). */
+    static JsonArray machineIngredients(JsonElement json, JsonArray other, java.util.function.Predicate<String> isItem,
+            java.util.function.Function<String, List<String>> tagItems, java.util.function.Function<String, List<String>> fluidTags) {
         JsonArray out = new JsonArray();
         if (!json.isJsonObject()) return out;
         for (Map.Entry<String, JsonElement> e : json.getAsJsonObject().entrySet()) {
             if (e.getKey().equals("type") || OUTPUT_KEY.matcher(e.getKey()).matches()) continue;
-            addMachineInput(e.getValue(), 1, out, other, isItem, tagItems, 0);
+            int before = out.size();
+            addMachineInput(e.getValue(), 1, out, other, isItem, tagItems, fluidTags, 0);
+            // A catalyst (IE's refinery: a silver plate) stays in the machine: needed once, not used up.
+            if (e.getKey().toLowerCase(java.util.Locale.ROOT).contains("catalyst")) {
+                for (int i = before; i < out.size(); i++) out.get(i).getAsJsonObject().addProperty("kept", true);
+            }
         }
         return out;
     }
 
     private static void addMachineInput(JsonElement v, int outerCount, JsonArray out, JsonArray other,
-            java.util.function.Predicate<String> isItem, java.util.function.Function<String, List<String>> tagItems, int depth) {
+            java.util.function.Predicate<String> isItem, java.util.function.Function<String, List<String>> tagItems,
+            java.util.function.Function<String, List<String>> fluidTags, int depth) {
         if (depth > 4) return;
         if (v.isJsonArray()) {
-            for (JsonElement x : v.getAsJsonArray()) addMachineInput(x, outerCount, out, other, isItem, tagItems, depth + 1);
+            for (JsonElement x : v.getAsJsonArray()) addMachineInput(x, outerCount, out, other, isItem, tagItems, fluidTags, depth + 1);
             return;
         }
         if (!v.isJsonObject()) return;
         JsonObject o = v.getAsJsonObject();
         int count = Math.max(outerCount, Math.max(intOf(o, "count"), intOf(o, "amount")));
+        if (o.get("children") instanceof JsonArray children) {
+            // A compound ingredient (NeoForge's "neoforge:compound"): its children are alternatives for one input.
+            JsonArray items = new JsonArray();
+            List<String> fluids = new ArrayList<>();
+            for (JsonElement child : children) {
+                JsonArray cOut = new JsonArray();
+                JsonArray cOther = new JsonArray();
+                addMachineInput(child, count, cOut, cOther, isItem, tagItems, fluidTags, depth + 1);
+                for (JsonElement a : cOut) for (JsonElement i : a.getAsJsonObject().getAsJsonArray("items")) if (items.size() < 8) items.add(i);
+                for (JsonElement a : cOther) {
+                    JsonObject x = a.getAsJsonObject();
+                    if (x.has("fluid")) fluids.add(x.get("fluid").getAsString());
+                    if (x.has("alternatives")) for (JsonElement f : x.getAsJsonArray("alternatives")) fluids.add(f.getAsString());
+                }
+            }
+            if (!items.isEmpty()) {
+                JsonObject ing = new JsonObject();
+                ing.add("items", items);
+                if (count > 1) ing.addProperty("count", count);
+                out.add(ing);
+            } else if (!fluids.isEmpty()) {
+                other.add(fluidInput(fluids.stream().distinct().toList(), null, count));
+            }
+            return;
+        }
         if (o.has("ingredient") || o.has("basePredicate")) {
             // "basePredicate" + "count": Immersive Engineering's sized ingredient.
             JsonElement inner = o.has("ingredient") ? o.get("ingredient") : o.get("basePredicate");
             if (inner.isJsonArray()) {
                 // A list under "ingredient" holds alternatives for one input: merge them.
                 JsonArray alts = new JsonArray();
-                addMachineInput(inner, count, alts, other, isItem, tagItems, depth + 1);
+                addMachineInput(inner, count, alts, other, isItem, tagItems, fluidTags, depth + 1);
                 if (alts.isEmpty()) return;
                 JsonObject ing = new JsonObject();
                 JsonArray items = new JsonArray();
@@ -290,7 +511,7 @@ public final class RecipeIndex {
                 if (count > 1) ing.addProperty("count", count);
                 out.add(ing);
             } else {
-                addMachineInput(inner, count, out, other, isItem, tagItems, depth + 1);
+                addMachineInput(inner, count, out, other, isItem, tagItems, fluidTags, depth + 1);
             }
             return;
         }
@@ -319,6 +540,13 @@ public final class RecipeIndex {
                 return;
             }
         }
+        if (tag != null) {
+            List<String> fluids = fluidTags.apply(tag);
+            if (!fluids.isEmpty()) {
+                other.add(fluidInput(fluids, tag.replaceFirst("^#", ""), count));
+                return;
+            }
+        }
         for (String k : new String[] {"chemical", "gas", "infuse_type", "fluid", "tag", "id"}) {
             String name = strOf(o, k);
             if (name != null) {
@@ -329,6 +557,16 @@ public final class RecipeIndex {
                 return;
             }
         }
+    }
+
+    /** A fluid input: the first fluid, the others as alternatives (a tag or compound ingredient), and the amount. */
+    private static JsonObject fluidInput(List<String> fluids, @Nullable String tag, int amount) {
+        JsonObject x = new JsonObject();
+        x.addProperty("fluid", fluids.get(0));
+        if (fluids.size() > 1) x.add("alternatives", dev.allay.bridge.Json.strings(fluids));
+        if (tag != null) x.addProperty("tag", tag);
+        if (amount > 1) x.addProperty("amount", amount);
+        return x;
     }
 
     private static int intOf(JsonObject o, String k) {

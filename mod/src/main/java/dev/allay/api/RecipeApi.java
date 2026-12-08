@@ -1,6 +1,7 @@
 package dev.allay.api;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.allay.bridge.RpcException;
 import dev.allay.bridge.RpcMethod;
@@ -58,7 +59,8 @@ public final class RecipeApi {
     static Object query(Ctx c, boolean producing) {
         String raw = c.p().str("item");
         var asFluid = net.minecraft.resources.ResourceLocation.tryParse(raw.contains(":") ? raw : "minecraft:" + raw);
-        String item = asFluid != null && RecipeIndex.isFluid(asFluid)
+        boolean fluidQuery = asFluid != null && RecipeIndex.isFluid(asFluid);
+        String item = fluidQuery
                 ? asFluid.toString()
                 : BuiltInRegistries.ITEM.getKey(Lookup.item(raw)).toString();
         String type = c.p().optStr("type");
@@ -82,6 +84,16 @@ public final class RecipeApi {
                 total++;
                 if (arr.size() < limit) {
                     JsonObject j = RecipeIndex.toJson(e, regs, detail);
+                    if (fluidQuery && producing && e.json() != null) {
+                        // Asked for a fluid: the result is that fluid (the coke oven's creosote, not its coal coke).
+                        String ns = e.type().contains(":") ? e.type().substring(0, e.type().indexOf(':')) : "minecraft";
+                        JsonElement main = j.get("result");
+                        if (main instanceof JsonObject m && !item.equals(m.get("id").getAsString())) {
+                            j.add("result", dev.allay.bridge.Json.obj("id", item, "count",
+                                    Math.max(1, RecipeIndex.fluidAmount(e.json(), item, ns)), "fluid", true));
+                            j.add("also_makes", m);
+                        }
+                    }
                     if (onMain && producing) {
                         JsonObject sh = shadowedBy(e.holder(), level);
                         if (sh != null) j.add("shadowed_by", sh);

@@ -61,4 +61,42 @@ class RecipeIndexTest {
         assertEquals(3, ings.get(0).getAsJsonObject().get("count").getAsInt());
         assertEquals("minecraft:shears", ings.get(1).getAsJsonObject().getAsJsonArray("items").get(0).getAsString());
     }
+
+    @Test
+    void readsCompoundFluidInputsAndKeepsCatalysts() {
+        // IE's refinery as the game encodes it: a compound fluid ingredient (alternatives) and a catalyst plate.
+        var refinery = JsonParser.parseString("""
+                {"type": "immersiveengineering:refinery", "energy": 120,
+                 "input0": {"type": "neoforge:compound", "amount": 8,
+                            "children": [{"fluid": "pneumaticcraft:ethanol"}, {"fluid": "immersiveengineering:ethanol"}]},
+                 "catalyst": {"tag": "c:plates/silver"},
+                 "result": {"id": "immersiveengineering:acetaldehyde", "amount": 8}}""");
+        var other = new com.google.gson.JsonArray();
+        var ings = RecipeIndex.machineIngredients(refinery, other, id -> id.startsWith("minecraft:"),
+                t -> t.equals("c:plates/silver") ? java.util.List.of("minecraft:iron_ingot") : java.util.List.of(), t -> java.util.List.of());
+        assertEquals(1, ings.size());
+        assertEquals(true, ings.get(0).getAsJsonObject().get("kept").getAsBoolean());
+        assertEquals(1, other.size());
+        var f = other.get(0).getAsJsonObject();
+        assertEquals("pneumaticcraft:ethanol", f.get("fluid").getAsString());
+        assertEquals(2, f.getAsJsonArray("alternatives").size());
+        assertEquals(8, f.get("amount").getAsInt());
+    }
+
+    @Test
+    void namesTheFluidOfAFluidTagInput() {
+        // IE's bottling machine: a fluid tag with an amount, next to an item input.
+        var bottling = JsonParser.parseString("""
+                {"type": "immersiveengineering:bottling_machine", "fluid": {"amount": 250, "tag": "c:phenolic_resin"},
+                 "input": {"item": "minecraft:stone"}, "results": [{"id": "minecraft:stone_slab"}]}""");
+        var other = new com.google.gson.JsonArray();
+        var ings = RecipeIndex.machineIngredients(bottling, other, id -> id.startsWith("minecraft:"), t -> java.util.List.of(),
+                t -> t.equals("c:phenolic_resin") ? java.util.List.of("immersiveengineering:phenolic_resin") : java.util.List.of());
+        assertEquals(1, ings.size());
+        assertEquals(1, other.size());
+        var f = other.get(0).getAsJsonObject();
+        assertEquals("immersiveengineering:phenolic_resin", f.get("fluid").getAsString());
+        assertEquals("c:phenolic_resin", f.get("tag").getAsString());
+        assertEquals(250, f.get("amount").getAsInt());
+    }
 }
