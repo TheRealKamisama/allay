@@ -1,0 +1,8 @@
+{
+  "id": "immersiveengineering:blast_furnace",
+  "blocks": ["immersiveengineering:blast_furnace"],
+  "menus": ["immersiveengineering:blastfurnace"],
+  "slots": {"0": "input", "1": "fuel", "2": "output", "3": "slag"},
+  "data": {"0": "burn_total", "1": "burn_left", "2": "process_total", "3": "process_left"},
+  "notes": "A 3x3x3 cube of blast bricks, formed by using the Engineer's Hammer on the middle block of a side. Iron ingots (slot 0) become steel (slot 2) plus slag (slot 3), 1200 ticks (a minute) each; coal coke in slot 1 is the fuel, one coke per steel. menu_store puts iron and coke in the right slots. Empty the slag slot now and then, or it stops when full."
+}
