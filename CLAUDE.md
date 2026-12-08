@@ -92,6 +92,7 @@ dev.allay
 │                              read from the client's synced quest file, claims/submits via FTB's own messages;
 │                              ae2/ = ae2.* reads an open ME terminal's client-side repo and sends its interaction
 │                              packets (extract, autocraft)
+│                              ie/ = ie.multiblock(s): IE's MultiblockHandler templates as build_blueprint blueprints
 └─ mixin/                      PlayerListMixin (bot listener + respawn); client/: GuiGraphics/Screen/Gui
                                text capture, ScreenModifierMixin (ForcedModifiers: synthetic shift/ctrl/alt)
 ```

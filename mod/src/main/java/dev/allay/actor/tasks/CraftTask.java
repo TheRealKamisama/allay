@@ -141,8 +141,10 @@ public final class CraftTask implements TaskRunner.Task {
                     ItemStack left = menu.getSlot(i).getItem();
                     if (done == 0) throw RpcException.failed("grid_occupied", Ser.id(left) + " is in the crafting grid and "
                             + "could not go back to the inventory" + (Inv.fits(p, left) ? "" : " (it is full)"));
+                    JsonObject short_ = missing(p);
                     stopNote = "stopped after " + done + " of " + times + ": " + Ser.id(left) + " stays in the grid"
-                            + (Inv.fits(p, left) ? " (it did not move back to the inventory)" : " (the inventory is full)");
+                            + (Inv.fits(p, left) ? " (it did not move back to the inventory)" : " (the inventory is full)")
+                            + (short_.isEmpty() ? "" : "; also out of ingredients, missing " + short_);
                     return settle(tick);
                 }
             }
@@ -194,6 +196,7 @@ public final class CraftTask implements TaskRunner.Task {
             for (int i = 1; i <= gw * gh; i++) if (menu.getSlot(i).hasItem()) a.clickSlot(i, 0, ClickType.QUICK_MOVE);
             if (done == 0) throw RpcException.failed("inventory_full", "no room in the inventory for " + Ser.id(out.getItem())
                     + "; free a slot (store or drop items) and craft again");
+            stopNote = "stopped after " + done + " of " + times + ": no room in the inventory for " + Ser.id(out.getItem());
             return settle(tick);
         }
         // One plain click crafts exactly once. A shift-click crafts as long as the grid allows, and some packs' recipe

@@ -23,5 +23,6 @@ public final class Api {
         BotApi.register(r);
         InspectApi.register(r);
         AdminApi.register(r);
+        if (net.neoforged.fml.ModList.get().isLoaded("immersiveengineering")) dev.allay.integration.ie.IeApi.register(r);
     }
 }

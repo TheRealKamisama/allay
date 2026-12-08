@@ -50,6 +50,7 @@ names use `_` instead of `.`.
 | Vision fallback | `screen_screenshot`, `screen_pick` | A picture of what the player sees (MCP image), and the block, entity, widget or slot at a point of it |
 | Quests | `quests_chapters`, `quests_list`, `quests_get`, `quests_claim`, `quests_submit` | FTB Quests progress: what is done, unlocked and claimable, task progress, claiming rewards (when FTB Quests is installed) |
 | Applied Energistics | `ae2_terminal`, `ae2_extract`, `ae2_craft` | What an ME network holds (from the open terminal), taking exact counts out, and autocrafting with the missing ingredients reported; `world_inspect` names the part on each face of a cable bus; `craft_plan use_me_network` counts the open terminal's contents (when AE2 is installed) |
+| Immersive Engineering | `ie_multiblocks`, `ie_multiblock` | Every IE multiblock (metal press, crusher, arc furnace ...) as a blueprint for `build_blueprint`, with the block to hit with the hammer |
 | Building | `build_blueprint`, `build_verify` | Build structures from a compact blueprint with correct orientation, then check them |
 | Bots | `bot_spawn`, `bot_list`, `bot_select`, `bot_despawn` | Server-side players driven by the agent |
 | Chat | `chat_inbox`, `chat_send`, `chat_whisper` | Talk to other players: messages addressed to the agent, with the sender's trust level from the config |
