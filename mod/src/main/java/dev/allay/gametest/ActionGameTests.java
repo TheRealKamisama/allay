@@ -173,6 +173,32 @@ public final class ActionGameTests {
                 .await(helper);
     }
 
+    /**
+     * A recipe that leaves something in the grid (a honey bottle gives back its glass bottle, as the Engineer's Hammer
+     * gives back itself) crafts every time asked: the leftover goes back to the inventory before the next fill.
+     */
+    @GameTest(template = "floor_8", timeoutTicks = 600, batch = "inventory")
+    public static void botCraftsAgainAfterAGridLeftover(GameTestHelper helper) {
+        String name = "AllayTestHoney";
+        BlockPos start = helper.absolutePos(new BlockPos(5, 2, 5));
+        new Script()
+                .call("bot.spawn", Json.obj("name", name, "pos", vec(start), "game_mode", "survival"), r -> check(r.has("result"), "spawned"))
+                .run("give honey", () -> {
+                    ServerPlayer p = bot(helper, name);
+                    p.getInventory().clearContent();
+                    p.getInventory().add(new ItemStack(Items.HONEY_BOTTLE, 3));
+                })
+                .call("menu.craft", Json.obj("item", "minecraft:sugar", "times", 3, "actor", name), r -> {
+                    JsonObject o = result(r);
+                    check(o.get("crafted").getAsInt() == 3, "crafted 3 times: " + o);
+                    check(change(o, "minecraft:sugar") == 9, "9 sugar: " + o);
+                    check(change(o, "minecraft:glass_bottle") == 3, "3 bottles back: " + o);
+                    check(!o.has("left_in_grid"), "grid empty: " + o);
+                })
+                .call("bot.despawn", Json.obj("name", name), r -> check(result(r).has("despawned"), "despawned"))
+                .await(helper);
+    }
+
     /** Crafting with no room for the result fails (it used to report a craft that never happened) and keeps the items. */
     // Own batch: tests in one batch run at once, and the server allows at most 4 bots.
     @GameTest(template = "floor_8", timeoutTicks = 400, batch = "inventory")

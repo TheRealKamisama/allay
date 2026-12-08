@@ -91,11 +91,33 @@ public final class MenuApi {
 
         r.register(RpcMethod.<Ctx>builder("menu.close")
                 .scope(Scope.ACT)
-                .desc("Close the open menu/screen.")
+                .desc("Close the open menu/screen. A crafting grid's leftovers go back to the inventory; what does not fit "
+                        + "is dropped on the ground, and listed as `dropped`.")
                 .actor()
                 .handler(c -> {
+                    var p = c.actor().player();
+                    var menu = p.containerMenu;
+                    com.google.gson.JsonArray dropped = new com.google.gson.JsonArray();
+                    int grid = menu instanceof net.minecraft.world.inventory.CraftingMenu ? 9
+                            : menu instanceof net.minecraft.world.inventory.InventoryMenu ? 4 : 0;
+                    if (grid > 0) {
+                        // Approximate (each stack checked alone): enough to warn that something will hit the ground.
+                        int free = 0;
+                        for (int i = 0; i < 36; i++) if (p.getInventory().items.get(i).isEmpty()) free++;
+                        for (int i = 1; i <= grid && i < menu.slots.size(); i++) {
+                            var st = menu.getSlot(i).getItem();
+                            if (st.isEmpty() || dev.allay.actor.Inv.fitsWithoutNewSlot(p, st)) continue;
+                            if (free > 0) free--;
+                            else dropped.add(Ser.id(st));
+                        }
+                    }
                     c.actor().closeMenu();
-                    return Json.obj("closed", true);
+                    JsonObject o = Json.obj("closed", true);
+                    if (!dropped.isEmpty()) {
+                        o.add("dropped", dropped);
+                        o.addProperty("note", "the inventory was full: these grid items were dropped at your feet");
+                    }
+                    return o;
                 }));
 
         r.register(RpcMethod.<Ctx>builder("menu.craft")

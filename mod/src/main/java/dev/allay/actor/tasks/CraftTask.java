@@ -75,6 +75,7 @@ public final class CraftTask implements TaskRunner.Task {
         if (!recipe.value().canCraftInDimensions(gw, gh)) {
             throw RpcException.failed("grid_too_small", "this recipe needs a 3x3 crafting table");
         }
+        gridSize = gw * gh;
         if (tick < waitUntil) return null;
         if (step == 2) {
             // Leftovers in the grid go back to the inventory, as when a player closes the table.
@@ -106,6 +107,29 @@ public final class CraftTask implements TaskRunner.Task {
                 step = 1;
                 return null;
             }
+            // What a craft left in the grid (a tool it gives back, like the Engineer's Hammer) goes back to the inventory
+            // first, so the next fill can use it.
+            if (done > 0 && !leftoversMoved) {
+                leftoversMoved = true;
+                boolean any = false;
+                for (int i = 1; i <= gw * gh; i++) {
+                    if (menu.getSlot(i).hasItem()) {
+                        a.clickSlot(i, 0, ClickType.QUICK_MOVE);
+                        any = true;
+                    }
+                }
+                if (any) {
+                    waitUntil = tick + 3;
+                    return null;
+                }
+            }
+            for (int i = 1; done > 0 && i <= gw * gh; i++) {
+                if (menu.getSlot(i).hasItem()) {
+                    stopNote = "stopped after " + done + " of " + times + ": the inventory is full, so "
+                            + Ser.id(menu.getSlot(i).getItem()) + " stays in the grid";
+                    return settle(tick);
+                }
+            }
             if (!fill(p, menu, gw)) {
                 if (done == 0) {
                     JsonObject missing = missing(p);
@@ -113,11 +137,16 @@ public final class CraftTask implements TaskRunner.Task {
                             + (missing.isEmpty() ? "" : "; missing " + missing), missingDetail(missing));
                 }
                 // The client's inventory may lag the last craft by a few ticks: look again before stopping short.
-                if (fillRetryUntil == 0) fillRetryUntil = tick + 6;
+                // A lagging server can take a second or more to send it.
+                if (fillRetryUntil == 0) fillRetryUntil = tick + 30;
                 if (tick < fillRetryUntil) return null;
+                JsonObject missing = missing(p);
+                stopNote = "stopped after " + done + " of " + times + (missing.isEmpty()
+                        ? ": the grid could not be filled again" : ": out of ingredients, missing " + missing);
                 return settle(tick);
             }
             fillRetryUntil = 0;
+            leftoversMoved = false;
             step = 1;
             waitUntil = tick + 2;
             return null;
@@ -256,6 +285,8 @@ public final class CraftTask implements TaskRunner.Task {
 
     private boolean gridCleared;
     private @Nullable String stopNote;
+    private boolean leftoversMoved;
+    private int gridSize = 4;
 
     private JsonObject result() {
         JsonObject o = new JsonObject();
@@ -263,6 +294,19 @@ public final class CraftTask implements TaskRunner.Task {
         o.addProperty("recipe", recipe.id().toString());
         o.add("inventory_change", Inv.diff(before, Inv.counts(a.player())));
         if (stopNote != null) o.addProperty("note", stopNote);
+        AbstractContainerMenu menu = a.player().containerMenu;
+        if (menu instanceof CraftingMenu || menu instanceof InventoryMenu) {
+            com.google.gson.JsonArray left = new com.google.gson.JsonArray();
+            for (int i = 1; i <= gridSize && i < menu.slots.size(); i++) {
+                ItemStack st = menu.getSlot(i).getItem();
+                if (!st.isEmpty()) left.add(Ser.id(st));
+            }
+            if (!left.isEmpty()) {
+                o.add("left_in_grid", left);
+                o.addProperty("grid_note", "the inventory had no room for these: free a slot and menu_take_all them before "
+                        + "menu_close, or closing the table drops them on the ground");
+            }
+        }
         return o;
     }
 }

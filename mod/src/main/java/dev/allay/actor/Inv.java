@@ -26,6 +26,16 @@ public final class Inv {
         return need <= 0;
     }
 
+    /** Whether the stack merges into stacks already in the inventory, without needing an empty slot. */
+    public static boolean fitsWithoutNewSlot(Player p, ItemStack stack) {
+        int need = stack.getCount();
+        for (int i = 0; i < 36 && need > 0; i++) {
+            ItemStack s = p.getInventory().getItem(i);
+            if (!s.isEmpty() && ItemStack.isSameItemSameComponents(s, stack)) need -= s.getMaxStackSize() - s.getCount();
+        }
+        return need <= 0;
+    }
+
     /** First matching inventory index, hotbar first; -1 if none. */
     public static int find(Player p, Predicate<ItemStack> match) {
         Inventory inv = p.getInventory();
