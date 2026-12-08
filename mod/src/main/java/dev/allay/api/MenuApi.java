@@ -31,7 +31,8 @@ public final class MenuApi {
     public static void register(RpcRegistry<Ctx> r) {
         r.register(RpcMethod.<Ctx>builder("menu.get")
                 .desc("Describe the open menu: type, slot sections (machine vs player inventory), non-empty slots, the item on "
-                        + "the cursor and the menu's synced numbers (progress/energy). With no menu open, describes the inventory menu.")
+                        + "the cursor and the menu's synced numbers (progress/energy). For a machine, \"machine\" has its energy, fluid and "
+                        + "chemical tanks and progress (0..1) as its screen shows them. With no menu open, describes the inventory menu.")
                 .params(Schema.object().opt("detail", Schema.bool(false), "Include player-inventory slots and item components"))
                 .actor()
                 .handler(c -> MenuInfo.describe(c.actor().player(), c.p().bool("detail", false))));

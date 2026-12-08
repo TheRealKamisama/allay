@@ -36,7 +36,7 @@ import org.jetbrains.annotations.Nullable;
 public final class InspectApi {
     private InspectApi() {}
 
-    private static final Direction[] SIDES_AND_NULL = {null, Direction.UP, Direction.DOWN, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST};
+    static final Direction[] SIDES_AND_NULL = {null, Direction.UP, Direction.DOWN, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST};
 
     public static void register(RpcRegistry<Ctx> r) {
         r.register(RpcMethod.<Ctx>builder("world.inspect")
@@ -123,7 +123,7 @@ public final class InspectApi {
     }
 
     /** Finds the first side exposing a capability, and lists all sides that do. */
-    private static <T> @Nullable Map.Entry<T, List<String>> query(ServerLevel l, BlockPos pos, BlockState st, @Nullable BlockEntity be,
+    static <T> @Nullable Map.Entry<T, List<String>> query(net.minecraft.world.level.Level l, BlockPos pos, BlockState st, @Nullable BlockEntity be,
                                                                   BlockCapability<T, @Nullable Direction> cap, Direction[] sides) {
         T first = null;
         List<String> found = new ArrayList<>();
@@ -169,7 +169,7 @@ public final class InspectApi {
         return o;
     }
 
-    private static @Nullable JsonObject fluidCap(ServerLevel l, BlockPos pos, BlockState st, @Nullable BlockEntity be, Direction[] sides) {
+    static @Nullable JsonObject fluidCap(net.minecraft.world.level.Level l, BlockPos pos, BlockState st, @Nullable BlockEntity be, Direction[] sides) {
         var e = query(l, pos, st, be, Capabilities.FluidHandler.BLOCK, sides);
         if (e == null) return null;
         IFluidHandler h = e.getKey();
@@ -188,7 +188,7 @@ public final class InspectApi {
         return Json.obj("tanks", tanks, "sides", Json.strings(e.getValue()));
     }
 
-    private static @Nullable JsonObject energyCap(ServerLevel l, BlockPos pos, BlockState st, @Nullable BlockEntity be, Direction[] sides) {
+    static @Nullable JsonObject energyCap(net.minecraft.world.level.Level l, BlockPos pos, BlockState st, @Nullable BlockEntity be, Direction[] sides) {
         var e = query(l, pos, st, be, Capabilities.EnergyStorage.BLOCK, sides);
         if (e == null) return null;
         IEnergyStorage h = e.getKey();

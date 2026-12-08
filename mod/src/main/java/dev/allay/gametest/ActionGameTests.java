@@ -199,6 +199,43 @@ public final class ActionGameTests {
                 .await(helper);
     }
 
+    /**
+     * Fluids by hand: the inventory shows what a bucket holds, and using a bucket on a block reports the fluid that moved
+     * (into a cauldron and back out).
+     */
+    @GameTest(template = "floor_8", timeoutTicks = 600, batch = "fluids")
+    public static void botMovesFluidWithABucket(GameTestHelper helper) {
+        String name = "AllayTestBucket";
+        BlockPos start = helper.absolutePos(new BlockPos(2, 2, 2));
+        BlockPos cauldron = helper.absolutePos(new BlockPos(4, 2, 4));
+        new Script()
+                .call("bot.spawn", Json.obj("name", name, "pos", vec(start), "game_mode", "survival"), r -> check(r.has("result"), "spawned"))
+                .run("give a water bucket", () -> {
+                    ServerPlayer p = bot(helper, name);
+                    p.getInventory().clearContent();
+                    p.getInventory().add(new ItemStack(Items.WATER_BUCKET));
+                    helper.getLevel().setBlockAndUpdate(cauldron, net.minecraft.world.level.block.Blocks.CAULDRON.defaultBlockState());
+                })
+                .call("player.inventory", Json.obj("actor", name), r -> {
+                    String inv = result(r).toString();
+                    check(inv.contains("\"fluid\":{\"id\":\"minecraft:water\",\"amount_mb\":1000"), "bucket shows its water: " + inv);
+                })
+                .call("action.use_block", Json.obj("pos", pos(cauldron), "item", "minecraft:water_bucket", "actor", name), r -> {
+                    JsonObject o = result(r);
+                    check(o.has("fluid_change") && o.getAsJsonObject("fluid_change").get("minecraft:water").getAsInt() == -1000,
+                            "1000 mB of water left the inventory: " + o);
+                })
+                .run("cauldron full", () -> check(helper.getLevel().getBlockState(cauldron).is(net.minecraft.world.level.block.Blocks.WATER_CAULDRON),
+                        "water cauldron, got " + helper.getLevel().getBlockState(cauldron)))
+                .call("action.use_block", Json.obj("pos", pos(cauldron), "item", "minecraft:bucket", "actor", name), r -> {
+                    JsonObject o = result(r);
+                    check(o.has("fluid_change") && o.getAsJsonObject("fluid_change").get("minecraft:water").getAsInt() == 1000,
+                            "1000 mB of water came back: " + o);
+                })
+                .call("bot.despawn", Json.obj("name", name), r -> check(result(r).has("despawned"), "despawned"))
+                .await(helper);
+    }
+
     /** Crafting with no room for the result fails (it used to report a craft that never happened) and keeps the items. */
     // Own batch: tests in one batch run at once, and the server allows at most 4 bots.
     @GameTest(template = "floor_8", timeoutTicks = 400, batch = "inventory")

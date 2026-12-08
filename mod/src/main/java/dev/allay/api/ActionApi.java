@@ -311,7 +311,7 @@ public final class ActionApi {
             if (idx < 0) throw RpcException.failed("missing_item", "no such item in the inventory");
             Inv.toHand(a, idx);
         }
-        return Json.obj("selected_slot", a.player().getInventory().selected, "main_hand", Ser.item(a.player().getMainHandItem(), false, null));
+        return Json.obj("selected_slot", a.player().getInventory().selected, "main_hand", Ser.item(a.player().getMainHandItem(), false, a.player().level().registryAccess()));
     }
 
     static Object drop(Ctx c) {

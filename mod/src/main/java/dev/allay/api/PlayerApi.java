@@ -75,8 +75,8 @@ public final class PlayerApi {
         if (p.isCrouching()) o.addProperty("crouching", true);
         if (p.isPassenger() && p.getVehicle() != null) o.addProperty("riding", BuiltInRegistries.ENTITY_TYPE.getKey(p.getVehicle().getType()).toString());
         o.addProperty("selected_slot", p.getInventory().selected);
-        o.add("main_hand", Ser.item(p.getMainHandItem(), false, null));
-        o.add("off_hand", Ser.item(p.getOffhandItem(), false, null));
+        o.add("main_hand", Ser.item(p.getMainHandItem(), false, p.level().registryAccess()));
+        o.add("off_hand", Ser.item(p.getOffhandItem(), false, p.level().registryAccess()));
         o.addProperty("reach", Ser.round(p.blockInteractionRange()));
         o.addProperty("movement_speed", Ser.round(p.getAttributeValue(Attributes.MOVEMENT_SPEED)));
         JsonArray effects = new JsonArray();

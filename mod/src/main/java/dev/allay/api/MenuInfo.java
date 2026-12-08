@@ -86,6 +86,11 @@ public final class MenuInfo {
             slots.add(so);
         }
         o.add("slots", slots);
+        if (open) {
+            // Energy, tanks and progress the screen shows (Mekanism syncs them into the block entity, not ContainerData).
+            JsonObject machine = MachineState.describe(menu, p.level());
+            if (machine != null) o.add("machine", machine);
+        }
         if (open) o.addProperty("empty_menu_slots", emptyMachine);
         if (ghost || display) {
             o.addProperty("slot_note", (ghost ? "kind=ghost slots hold a copy, not items: click one while carrying an item to "
@@ -93,7 +98,7 @@ public final class MenuInfo {
                     + (display ? "kind=display slots only show what a terminal lists (no real amounts); "
                     + "for an AE2 network use ae2_terminal." : ""));
         }
-        if (!menu.getCarried().isEmpty()) o.add("carried", Ser.item(menu.getCarried(), false, null));
+        if (!menu.getCarried().isEmpty()) o.add("carried", Ser.item(menu.getCarried(), false, p.level().registryAccess()));
 
         JsonArray data = new JsonArray();
         int[] values = new int[menu.dataSlots.size()];

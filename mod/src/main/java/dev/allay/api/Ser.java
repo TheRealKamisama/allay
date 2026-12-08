@@ -66,8 +66,22 @@ public final class Ser {
             o.addProperty("damage", s.getDamageValue());
             o.addProperty("max_damage", s.getMaxDamage());
         }
+        // What a bucket, tank or cell holds.
+        try {
+            net.neoforged.neoforge.fluids.FluidUtil.getFluidContained(s).ifPresent(f -> {
+                JsonObject fl = fluid(f);
+                if (fl != null) o.add("fluid", fl);
+            });
+        } catch (RuntimeException ignored) {
+            // a broken fluid capability must not break the listing
+        }
         DataComponentPatch patch = s.getComponentsPatch();
         if (!patch.isEmpty()) {
+            if (!detail && regs != null) {
+                // Short plain values tell otherwise identical stacks apart (an Engineer's Blueprint's category).
+                JsonObject variant = variant(patch, regs);
+                if (variant != null) o.add("variant", variant);
+            }
             if (detail && regs != null) {
                 JsonElement c = DataComponentPatch.CODEC
                         .encodeStart(regs.createSerializationContext(JsonOps.INSTANCE), patch)
@@ -79,6 +93,33 @@ public final class Ser {
             }
         }
         return o;
+    }
+
+    /** Components that are not already shown (damage) or are noise for telling stacks apart. */
+    private static final java.util.Set<String> NOT_VARIANT = java.util.Set.of("minecraft:damage", "minecraft:repair_cost",
+            "minecraft:max_damage", "minecraft:max_stack_size", "minecraft:unbreakable", "minecraft:rarity");
+
+    /** Added components whose value encodes to a short string, number or boolean, by component id; null if none. */
+    static @Nullable JsonObject variant(DataComponentPatch patch, HolderLookup.Provider regs) {
+        JsonObject v = null;
+        var ops = regs.createSerializationContext(JsonOps.INSTANCE);
+        for (var e : patch.entrySet()) {
+            if (e.getValue().isEmpty()) continue;
+            var key = BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(e.getKey());
+            if (key == null || NOT_VARIANT.contains(key.toString()) || e.getKey().codec() == null) continue;
+            try {
+                JsonElement enc = net.minecraft.core.component.TypedDataComponent.createUnchecked(e.getKey(), e.getValue().get())
+                        .encodeValue(ops).result().orElse(null);
+                if (enc != null && enc.isJsonPrimitive() && enc.getAsJsonPrimitive().toString().length() <= 48) {
+                    if (v == null) v = new JsonObject();
+                    v.add(key.toString(), enc);
+                }
+            } catch (RuntimeException ignored) {
+                // skip components that cannot encode on their own
+            }
+            if (v != null && v.size() >= 4) break;
+        }
+        return v;
     }
 
     public static JsonObject block(BlockState state, boolean withProperties) {
