@@ -109,7 +109,7 @@ public final class CraftTask implements TaskRunner.Task {
             return result();
         }
         if (step == 0) {
-            if (done == 0) before = Inv.counts(p);
+            if (done == 0) before = withGrid(p);
             if (done >= times) return settle(tick);
             // Some packs' recipe-book fill puts several crafts' worth in the grid; the inventory alone then looks short.
             // While the grid still shows this recipe's result, take it again without refilling.
@@ -342,11 +342,25 @@ public final class CraftTask implements TaskRunner.Task {
     }
     private int gridSize = 4;
 
+    /** Inventory counts plus what sits in the crafting grid of the open menu (not its result slot). */
+    private Map<String, Integer> withGrid(Player p) {
+        Map<String, Integer> m = new java.util.HashMap<>(Inv.counts(p));
+        AbstractContainerMenu menu = p.containerMenu;
+        if (menu instanceof CraftingMenu || menu instanceof InventoryMenu) {
+            for (int i = 1; i <= gridSize && i < menu.slots.size(); i++) {
+                ItemStack st = menu.getSlot(i).getItem();
+                if (!st.isEmpty()) m.merge(Ser.id(st), st.getCount(), Integer::sum);
+            }
+        }
+        return m;
+    }
+
     private JsonObject result() {
         JsonObject o = new JsonObject();
         o.addProperty("crafted", done);
         o.addProperty("recipe", recipe.id().toString());
-        o.add("inventory_change", Inv.diff(before, Inv.counts(a.player())));
+        // Items still in the grid are the player's (closing the menu returns them): not counted as used.
+        o.add("inventory_change", Inv.diff(before, withGrid(a.player())));
         if (stopNote != null) o.addProperty("note", stopNote);
         AbstractContainerMenu menu = a.player().containerMenu;
         if (menu instanceof CraftingMenu || menu instanceof InventoryMenu) {
