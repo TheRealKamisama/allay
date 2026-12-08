@@ -171,7 +171,7 @@ Screenshots: 04 (empty terminal), 05-ae2-terminal-items.
   component), so the right one was picked by slot.
 * The circuit board needs duroplast, made by bottling phenolic resin, and no recipe for the resin could be found:
   `recipes_for` only indexed item outputs. Fluids under `fluid`/`id` keys are now indexed, and `recipes_for` /
-  `recipes_uses` take a fluid id. (Not yet seen in game.)
+  `recipes_uses` take a fluid id. (Seen in game since: see "Fixed after the playtest".)
 
 ## Other Allay problems found and fixed
 
@@ -194,20 +194,34 @@ Screenshots: 04 (empty terminal), 05-ae2-terminal-items.
 * **`menu_craft times=4` stopped after 2.** The recipe-book fill put several crafts' worth in the grid, so the
   inventory alone looked short. While the grid still shows the recipe's result, the task takes it again.
 
+## Fixed after the playtest (checked in the same world)
+
+* **Fluid automation.** `recipes_for` now indexes fluid outputs and inputs in every form the pack uses: `fluid`/`id`
+  keys, fluid tags, IE's compound ingredients (acetaldehyde takes any of three ethanols), the coke oven's numeric
+  `"creosote": 500`, NuclearCraft's `{"ingredient": {"fluid"}, "amount": 144}`, and recipes whose codec cannot encode
+  on the client (IE's fermenter), rebuilt from their fields. Catalysts (the refinery's silver plate) are `kept`.
+  `craft_plan` plans fluids in mB through the machines that make them, counts fluid held in buckets and tanks, and
+  adds a `fill` step for a filled container nobody crafts (`item_info` names a bucket's fluid and empty container):
+  the circuit board plan is now raw silver → plate, sugar cane → ethanol → acetaldehyde, logs → creosote, resin →
+  duroplast (bottling) → circuit board, and the drill's treated wood fills a creosote bucket at the coke oven.
+  `action_use_block` with a bucket on a tank reports `fluid_change` (−1000 into a Mekanism tank).
+* **Intermediates turned into "gather".** Deep in a tree only one recipe is tried; it was often a storage-block unpack
+  or a nugget pack, which loops. Those conversions now rank below smelting, raw ore drops whose only recipes pack them
+  or process ore in a machine are mined, and among equal tag members the recipe's own mod's item wins (IE's silver
+  ingot for IE's plate). The drill plan has no gathered intermediates left. A block its own mod crafts (steel
+  casings) is never "gathered".
+* **Look-alike items.** Items with short custom data show `variant` (the blueprint's `molds` / `components`).
+* **Grid leftovers.** `menu_craft` counts the crafting grid with the inventory, so leftovers are not "used".
+* **Machine values.** `menu_get` adds `machine`: energy, fluid and chemical tanks and progress (Mekanism's infuser:
+  7999/8000 FE, 20 mB redstone, progress; the coke oven: 8000/12000 mB creosote).
+
 ## Still open
 
-* `craft_plan` still counts some decorative blocks as gatherable (Quark's raw copper bricks for raw copper), and when
-  no route to an ingredient exists it suggests "gathering" a manufactured block (steel casings).
+* `craft_plan` still counts some decorative blocks as gatherable (Quark's raw copper bricks for raw copper).
 * Fixed: `craft_plan` picked odd tag members and chains (`vinery:apple_log` for planks; copper ingots from a smelted raw copper
   block) and called an ore `no_recipe`; it now prefers `minecraft:` tag members and gathers ores and `raw_*` drops.
-* `craft_plan` can turn a craftable intermediate into "gather" deep inside a bigger plan (Heavy Engineering inside the
-  Mining Drill, steel sheetmetal inside 16 heavy engineering blocks), probably at its trial limits.
-* Items that differ only by data components (IE blueprint categories) look identical in inventory listings.
-* After a finished `menu_craft` on this lagging server, grid leftovers often still show (`left_in_grid`); `menu_close`
-  returns them, but the report's `inventory_change` counts them as used.
 * The playtest stopped here (Electronics needs the circuit board; Revolver, Core Sample, Seismic Survey, Projector and
-  Mekanism's Universal Cables are untouched).
-* Mekanism GUI values (energy, progress, chemical tanks) are not in `menu_get`.
+  Mekanism's Universal Cables are untouched). The fluid chain is planned but has not been run machine by machine.
 * The very first `screen_click` on "Create New World" timed out after 30 s instead of answering `busy`.
 * `stop.sh` used to kill the game without saving: the inventory rolled back to the last autosave. Even with
   `save-all flush` first, 20 steel ingots taken just before a restart were gone afterwards (cause not found); it now

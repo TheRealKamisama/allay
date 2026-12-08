@@ -43,9 +43,9 @@ names use `_` instead of `.`.
 | Orientation | `player_state`, `player_inventory`, `world_summary`, `world_info` | Where am I, what do I have, what is around |
 | World | `world_block`, `world_find`, `world_scan`, `world_entities` | Blocks, ores and entities, with volume caps; unloaded chunks are never loaded |
 | Machines | `world_inspect`, `world_containers`, `entity_inspect` | Items, fluids, energy and NBT of any modded block, through capabilities (needs the server side) |
-| Knowledge | `knowledge_search`, `knowledge_read`, `recipes_for`, `recipes_uses`, `item_info`, `registry_search`, `registry_tag` | Learn a modpack: guide books, quests, every recipe type, tooltips (including "hold Shift" details) |
-| Actions | `action_move_to`, `action_pillar`, `action_mine`, `action_mine_many`, `action_place`, `action_use_block`, `action_use_item`, `action_attack`, `action_interact_entity`, `action_collect_items`, `action_stop` | Pathfinding, mining with tool choice, placing, using and fighting, all within player reach |
-| Menus | `menu_get`, `menu_click`, `menu_transfer`, `menu_button`, `menu_craft`, `menu_close` | Any container GUI by slot; crafting by item name |
+| Knowledge | `knowledge_search`, `knowledge_read`, `recipes_for`, `recipes_uses`, `item_info`, `registry_search`, `registry_tag` | Learn a modpack: guide books, quests, every recipe type (including recipes that make or take fluids), tooltips (including "hold Shift" details) |
+| Actions | `action_move_to`, `action_pillar`, `action_mine`, `action_mine_many`, `action_place`, `action_use_block`, `action_use_item`, `action_attack`, `action_interact_entity`, `action_collect_items`, `action_stop` | Pathfinding, mining with tool choice, placing, using and fighting, all within player reach; using a bucket or tank on a machine reports the fluid moved |
+| Menus | `menu_get`, `menu_click`, `menu_transfer`, `menu_button`, `menu_craft`, `menu_close` | Any container GUI by slot, with a machine's energy, fluid and chemical tanks and progress; crafting by item name (choosing the recipe through Polymorph when installed) |
 | Screens | `screen_get`, `screen_click`, `screen_type`, `screen_key`, `screen_scroll`, `hud_get`, `keys_list`, `keys_press` | Read and drive any mod GUI or HUD as text and widgets, and trigger mod key bindings |
 | Vision fallback | `screen_screenshot`, `screen_pick` | A picture of what the player sees (MCP image), and the block, entity, widget or slot at a point of it |
 | Quests | `quests_chapters`, `quests_list`, `quests_get`, `quests_claim`, `quests_submit` | FTB Quests progress: what is done, unlocked and claimable, task progress, claiming rewards (when FTB Quests is installed) |
@@ -55,7 +55,7 @@ names use `_` instead of `.`.
 | Bots | `bot_spawn`, `bot_list`, `bot_select`, `bot_despawn` | Server-side players driven by the agent |
 | Chat | `chat_inbox`, `chat_send`, `chat_whisper` | Talk to other players: messages addressed to the agent, with the sender's trust level from the config |
 | Admin | `admin_command`, `chat_command` | Commands, with vanilla permissions |
-| MCP-side | `allay_status`, `allay_events`, `craft_plan`, `allay_call`, `allay_connect` | Connections, event polling, and multi-step crafting plans |
+| MCP-side | `allay_status`, `allay_events`, `craft_plan`, `allay_call`, `allay_connect` | Connections, event polling, and multi-step crafting plans (machine fluid inputs planned in mB through the machines that make them) |
 
 ## Quick start
 

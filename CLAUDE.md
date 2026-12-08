@@ -147,8 +147,16 @@ dev.allay
 * Menu moves are judged after the server answered (`MenuSettleTask`): AE2 and other mods move shift-clicked items only
   server-side. Ghost/filter slots ignore plain container clicks; `screen.click` with `slot` goes through the mod's screen.
   `MenuInfo` marks slots `ghost` / `display` / `output` by class name.
-* `recipes.for` takes fluid ids too (the index records fluids under `fluid`/`id` keys) and marks `shadowed_by` a crafting
-  recipe the grid would not make from its own ingredients; `craft_plan` and `menu_craft item=` rank those last.
+* `recipes.for` takes fluid ids too (the index records fluids under `fluid`/`id` keys, fluid tags, compound ingredients and
+  IE's `"creosote": 500`; a recipe its codec cannot encode is rebuilt from its fields, `RecipeIndex.fromFields`) and marks
+  `shadowed_by` a crafting recipe the grid would not make from its own ingredients; `craft_plan` and `menu_craft item=` rank
+  those last. Fluid inputs are `other_inputs: [{"fluid", "alternatives", "amount"}]`; `craft_plan` plans them in mB (steps and
+  inputs carry `fluid: true`), counts fluids held in containers (items list `fluid`), adds a `fill` step for a filled
+  container no recipe makes (`item.info` gives its `fluid` and `empty_container`), and never "gathers" a block its own
+  mod crafts. Catalysts are `kept`. Storage-block unpacking and nugget packing rank below real sources, raw ore drops are
+  mined, and among equal tag members the recipe's own mod's item wins.
+* `menu.get` adds `machine` (`MachineState`): energy, fluid and chemical tanks and progress from the block entity behind the
+  menu (Mekanism syncs them there) or from tank fields of the menu itself (IE). Items with short custom data show `variant`.
 * `action.mine` refuses (`needs_tool`) a block that would drop nothing unless `allow_no_drop`; `CraftTask` takes each
   result with a plain click (one craft) because a shift-click crafts everything a recipe-book fill put in the grid.
 * Handlers that can run while the game loop is blocked (screen clicks that load a world) register
