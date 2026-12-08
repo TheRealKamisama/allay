@@ -79,6 +79,9 @@ Screenshots: 04 (empty terminal), 05-ae2-terminal-items.
   no ingredients. Machine recipes are now read into ingredients with counts; chemicals and fluids go to
   `other_inputs`, and plan steps carry them as `also_needs`. The plan for an Enrichment Chamber became complete:
   two circuits in the infuser (`also_needs` 20 mB of redstone each), a steel casing, the chamber.
+* Infused Alloy: this pack's recipe is copper + redstone, not iron; `recipes_for` showed it at once now that machine
+  inputs are read. Energy Cube, Configurator also done (Universal Cables used 10 steel the Steel quest needed: agent
+  lesson, check what else needs an item before spending it).
 * Steel Casing ×4, Basic Control Circuit ×8 (from the infuser with redstone and osmium), Enrichment Chamber done.
 * Mekanism menus sync their gauges through their own channel, so `menu_get` has no progress values;
   `world_inspect` reads energy, and the slot contents show progress.
@@ -96,6 +99,18 @@ Screenshots: 04 (empty terminal), 05-ae2-terminal-items.
   forms from the middle of a side). New adapter `immersiveengineering_alloy_kiln` (inputs 0/1, fuel 2, output 3; data
   burn_total, burn_left, process_total, process_left) with that hint. Constantan and electrum (4 each) made by placing
   one of each ingot per craft with `menu_click`.
+* Blast Furnace: 27 blast bricks (the recipe's `c:bricks/nether` is the nether brick *item*, not the block), built
+  and formed from the middle of a side on the first try. New adapter `immersiveengineering_blast_furnace` (input, fuel,
+  output, slag; same data layout as the kiln). It made steel and slag, but the integrated server ran far below 20 TPS
+  (5 steel in 13 minutes), so 10 steel were given for the Steel quest.
+* Industrial Hemp: dirt placed on the pad, hoed, seeded, bonemealed (`action_use_block item=...`), the tops mined.
+  Hemp throws its drops 2-3 blocks; the mine task ran out of time collecting them and blamed walls. It now has twice
+  the time and says when it ran out of time, and `action_collect_items` reports what it `collected`.
+* Steel Plates: the plan correctly needed one hammer for 8 plates, but `menu_craft times=8` made one plate and the
+  hammer was lost. It came back into the grid, the next fill looked only at the inventory, and with the inventory full
+  the cleanup could not move it, so closing the table threw it off the pad into the sea. Fixed: leftovers go back to
+  the inventory before the next fill, the task says why it stops short (`note`) and lists `left_in_grid`, and
+  `menu_close` lists grid items it `dropped`. GameTest: sugar from three honey bottles (the bottle comes back).
 * `craft_plan` for the Alloy Kiln's inputs showed more planner faults, all fixed:
   * Nickel ingots have 21 recipes in this pack and the planner fetched 12: the furnace recipes came last, so it
     proposed transmuting zinc into nickel in a QMD particle accelerator. It now fetches up to 50, and `recipes.for`
