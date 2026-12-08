@@ -269,14 +269,17 @@ public final class MenuApi {
             Item item = Lookup.item(c.p().str("item"));
             Player p = a.player();
             boolean table = p.containerMenu instanceof CraftingMenu;
-            var contents = new net.minecraft.world.entity.player.StackedContents();
-            p.getInventory().fillStackedContents(contents);
+            String ns = BuiltInRegistries.ITEM.getKey(item).getNamespace();
             Optional<RecipeHolder<CraftingRecipe>> best = rm.getAllRecipesFor(RecipeType.CRAFTING).stream()
                     .filter(h -> h.value().getResultItem(a.level().registryAccess()).is(item))
                     .filter(h -> table || h.value().canCraftInDimensions(2, 2))
-                    // Craftable now first; otherwise the recipe whose ingredients the inventory covers best, so a failure
-                    // names what is really missing (a campfire short of sticks, not the straw variant).
-                    .max(Comparator.<RecipeHolder<CraftingRecipe>>comparingInt(h -> contents.canCraft(h.value(), null) ? 1 : 0)
+                    // Craftable now first (damaged tools count: the recipe book's check skips them); then the item's own
+                    // mod's recipe, since another mod's recipe can share a pattern with a third mod's and lose in the grid
+                    // (foodcraft's 8 iron -> IE plates vs Quark's iron plate block); otherwise the recipe whose
+                    // ingredients the inventory covers best, so a failure names what is really missing.
+                    .max(Comparator.<RecipeHolder<CraftingRecipe>>comparingInt(
+                                    h -> dev.allay.actor.tasks.CraftTask.missingFor(p, h.value()).isEmpty() ? 1 : 0)
+                            .thenComparingInt(h -> h.id().getNamespace().equals(ns) ? 1 : 0)
                             .thenComparingInt(h -> covered(p, h.value())));
             holder = best.orElseThrow(() -> RpcException.failed("no_recipe",
                     "no crafting recipe for " + BuiltInRegistries.ITEM.getKey(item) + (table ? "" : " that fits 2x2 (open a crafting table)")));

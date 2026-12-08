@@ -109,7 +109,7 @@ public final class CraftTask implements TaskRunner.Task {
             }
             // What a craft left in the grid (a tool it gives back, like the Engineer's Hammer) goes back to the inventory
             // first, so the next fill can use it.
-            if (done > 0 && !leftoversMoved) {
+            if (!leftoversMoved) {
                 leftoversMoved = true;
                 boolean any = false;
                 for (int i = 1; i <= gw * gh; i++) {
@@ -119,16 +119,18 @@ public final class CraftTask implements TaskRunner.Task {
                     }
                 }
                 if (any) {
-                    leftoverDeadline = tick + 40;
+                    leftoverDeadline = tick + 100;
                     waitUntil = tick + 2;
                     return null;
                 }
             }
-            for (int i = 1; done > 0 && i <= gw * gh; i++) {
+            for (int i = 1; i <= gw * gh; i++) {
                 if (menu.getSlot(i).hasItem()) {
                     // A lagging server's slot updates can undo the client's predicted move for a moment: wait for it.
                     if (tick < leftoverDeadline) return null;
                     ItemStack left = menu.getSlot(i).getItem();
+                    if (done == 0) throw RpcException.failed("grid_occupied", Ser.id(left) + " is in the crafting grid and "
+                            + "could not go back to the inventory" + (Inv.fits(p, left) ? "" : " (it is full)"));
                     stopNote = "stopped after " + done + " of " + times + ": " + Ser.id(left) + " stays in the grid"
                             + (Inv.fits(p, left) ? " (it did not move back to the inventory)" : " (the inventory is full)");
                     return settle(tick);
@@ -162,6 +164,15 @@ public final class CraftTask implements TaskRunner.Task {
         if (out.getItem().isEmpty() || (!expected.isEmpty() && !ItemStack.isSameItem(out.getItem(), expected))) {
             // A lagging server can take a second to answer the fill.
             if (tick > waitUntil + 30) {
+                ItemStack other = out.getItem();
+                if (!other.isEmpty()) {
+                    // Another recipe with the same pattern wins in the grid (Quark's iron plate block over IE's plates).
+                    for (int i = 1; i <= gw * gh; i++) if (menu.getSlot(i).hasItem()) a.clickSlot(i, 0, ClickType.QUICK_MOVE);
+                    throw RpcException.failed("recipe_conflict", "the grid makes " + Ser.id(other) + " instead of "
+                            + Ser.id(expected) + ": another recipe with the same pattern takes precedence. Crafted " + done
+                            + " before this; the ingredients went back to the inventory. Use another recipe (recipes_for, "
+                            + "then menu_craft recipe=<id>).", dev.allay.bridge.Json.obj("makes", Ser.id(other), "crafted", done));
+                }
                 if (done == 0) throw RpcException.failed("no_result", "the grid did not produce " + recipe.id());
                 stopNote = "stopped after " + done + " of " + times + ": the grid did not produce the result again";
                 return settle(tick);
@@ -219,10 +230,15 @@ public final class CraftTask implements TaskRunner.Task {
 
     /** What one craft still lacks: {item id (an example, for tags): count}. Greedy, so a hint rather than an exact answer. */
     private JsonObject missing(Player p) {
+        return missingFor(p, recipe.value());
+    }
+
+    /** What one craft of {@code r} lacks; empty when the inventory covers it (damaged tools included). */
+    public static JsonObject missingFor(Player p, CraftingRecipe r) {
         java.util.List<ItemStack> pool = new java.util.ArrayList<>();
         for (ItemStack st : p.getInventory().items) if (!st.isEmpty()) pool.add(st.copy());
         Map<String, Integer> lack = new java.util.LinkedHashMap<>();
-        for (Ingredient ing : recipe.value().getIngredients()) {
+        for (Ingredient ing : r.getIngredients()) {
             if (ing.isEmpty()) continue;
             ItemStack use = null;
             for (ItemStack st : pool) {
@@ -310,8 +326,9 @@ public final class CraftTask implements TaskRunner.Task {
             }
             if (!left.isEmpty()) {
                 o.add("left_in_grid", left);
-                o.addProperty("grid_note", "the inventory had no room for these: free a slot and menu_take_all them before "
-                        + "menu_close, or closing the table drops them on the ground");
+                o.addProperty("grid_note", "still in the grid when the task ended (a lagging server may not have moved "
+                        + "them yet, or the inventory is full): menu_close returns them to the inventory, and drops what does "
+                        + "not fit");
             }
         }
         return o;
