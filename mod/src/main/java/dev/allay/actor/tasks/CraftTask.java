@@ -34,6 +34,7 @@ public final class CraftTask implements TaskRunner.Task {
     private final RecipeHolder<CraftingRecipe> recipe;
     private final int times;
     private int fillRetryUntil;
+    private boolean polymorphSelected, polymorphRetried;
     private int settleStart;
     private int stableSince;
     private Map<String, Integer> lastCounts = Map.of();
@@ -148,6 +149,8 @@ public final class CraftTask implements TaskRunner.Task {
                     return settle(tick);
                 }
             }
+            // With Polymorph the server crafts the player's chosen recipe among those with the same pattern: choose ours.
+            if (!polymorphSelected) polymorphSelected = dev.allay.integration.polymorph.Polymorph.select(p, recipe.id());
             if (!fill(p, menu, gw)) {
                 if (done == 0) {
                     JsonObject missing = missing(p);
@@ -177,11 +180,19 @@ public final class CraftTask implements TaskRunner.Task {
             // A lagging server can take a second to answer the fill.
             if (tick > waitUntil + 30 && tick - changedAt >= QUIET) {
                 ItemStack other = out.getItem();
+                if (!other.isEmpty() && polymorphSelected && !polymorphRetried) {
+                    // The selection may have reached the server after the fill: choose again and give it time.
+                    polymorphRetried = true;
+                    dev.allay.integration.polymorph.Polymorph.select(p, recipe.id());
+                    changedAt = tick;
+                    return null;
+                }
                 if (!other.isEmpty()) {
                     // Another recipe with the same pattern wins in the grid (Quark's iron plate block over IE's plates).
                     for (int i = 1; i <= gw * gh; i++) if (menu.getSlot(i).hasItem()) a.clickSlot(i, 0, ClickType.QUICK_MOVE);
                     throw RpcException.failed("recipe_conflict", "the grid makes " + Ser.id(other) + " instead of "
-                            + Ser.id(expected) + ": another recipe with the same pattern takes precedence. Crafted " + done
+                            + Ser.id(expected) + ": another recipe with the same pattern takes precedence (or this one wants other "
+                            + "ingredients, such as Quark's mixed-wood recipes wanting more than one kind of wood). Crafted " + done
                             + " before this; the ingredients went back to the inventory. Use another recipe (recipes_for, "
                             + "then menu_craft recipe=<id>).", dev.allay.bridge.Json.obj("makes", Ser.id(other), "crafted", done));
                 }

@@ -276,9 +276,11 @@ public final class MenuApi {
                     // Craftable now first (damaged tools count: the recipe book's check skips them); then the item's own
                     // mod's recipe, since another mod's recipe can share a pattern with a third mod's and lose in the grid
                     // (foodcraft's 8 iron -> IE plates vs Quark's iron plate block); otherwise the recipe whose
-                    // ingredients the inventory covers best, so a failure names what is really missing.
+                    // ingredients the inventory covers best, so a failure names what is really missing. A recipe the grid
+                    // overrides with another (RecipeApi.shadowedBy) ranks below one that is not.
                     .max(Comparator.<RecipeHolder<CraftingRecipe>>comparingInt(
                                     h -> dev.allay.actor.tasks.CraftTask.missingFor(p, h.value()).isEmpty() ? 1 : 0)
+                            .thenComparingInt(h -> RecipeApi.shadowedBy(h, a.level()) == null ? 1 : 0)
                             .thenComparingInt(h -> h.id().getNamespace().equals(ns) ? 1 : 0)
                             .thenComparingInt(h -> covered(p, h.value())));
             holder = best.orElseThrow(() -> RpcException.failed("no_recipe",

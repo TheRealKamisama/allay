@@ -139,6 +139,40 @@ Screenshots: 04 (empty terminal), 05-ae2-terminal-items.
     block" of clay balls (4 balls craft it), which is never gathered; a storage block now needs crafting recipes in
     both directions (cast iron block ↔ ingots), so clay is dug up.
 
+* Wire It Up, Windmill, Mining Drill, Light Engineering and Heavy Engineering: each by running `craft_plan`'s steps
+  with `menu_craft recipe=<id>` (script `runplan.sh`), with furnace steps done by hand (terracotta, lead). Basic
+  materials (leather, redstone, paper, dye, steel for 16 heavy engineering blocks) were given by command.
+  * `craft_plan use_me_network` (new) counts the open ME terminal's contents and lists what to `ae2_extract`. Before,
+    plans for 16 light engineering blocks asked to gather gun-steel and raw copper blocks while the network held
+    hundreds of iron and copper ingots.
+  * 56 hammered plates stopped at 44, and 16 components at 12: the client predicted crafts in a burst and the
+    server's corrections came later than any fixed wait. `CraftTask` now waits until the menu has been quiet for 2 s,
+    and the next run made all 12 remaining plates at once. A run that ends for lack of room now says so.
+  * Inside the drill's plan the Heavy Engineering block came out as "gather" although its own plan is complete
+    (still open, below).
+* **Metal Press and Crusher: new `ie_multiblocks` / `ie_multiblock`.** IE's manual is not a Patchouli book, so the
+  knowledge index only had the quest text ("see the manual"). The new methods read IE's own structure templates and
+  return a blueprint for `build_blueprint` plus the block to hammer. The metal press (7 blocks) and the crusher
+  (38 blocks: light engineering, scaffolding, fences, hoppers) both formed on the first hammer hit.
+* The plate mold: IE's blueprint recipes list only the wire cutter in `getIngredients` and the 3 steel plates as
+  `{"basePredicate": {...}, "count": 3}`. `recipes_for` now reads sized ingredients from the JSON when it names more
+  inputs, and names the Engineer's Blueprint category (`other_inputs: [{"blueprint": "molds"}]`). The workbench's
+  outputs show as `kind: output` slots in `menu_get`; `menu_take_all items=[mold_plate]` made the mold.
+* Hoppers: the plan used Quark's chest-from-any-logs recipe, and with oak logs the grid made Quark's oak chests
+  (`recipe_conflict` reported it). That recipe only matches *mixed* woods. `recipes_for` now adds `shadowed_by` when a
+  recipe does not match a grid of its own ingredients, or (without Polymorph) another recipe is picked first, and
+  `craft_plan` and `menu_craft item=` rank such recipes last. (Not yet seen in game after the last change.)
+* **Polymorph.** The pack has Polymorph, which decides among same-pattern recipes by the player's choice. `menu_craft`
+  now selects its recipe through Polymorph's own message (what its recipe button sends): foodcraft's 8-iron recipe,
+  which used to give Quark's plate block, made 4 IE plates.
+* Metal Press run: wire mold from the workbench, a creative capacitor on top for power (a `/give` Mekanism creative cube
+  is empty), a hopper into the input end; 2 electrum ingots came out as 4 wires. Vacuum tubes from the workbench with
+  the components blueprint. Two Engineer's Blueprints look the same in `player_inventory` (the category is in a
+  component), so the right one was picked by slot.
+* The circuit board needs duroplast, made by bottling phenolic resin, and no recipe for the resin could be found:
+  `recipes_for` only indexed item outputs. Fluids under `fluid`/`id` keys are now indexed, and `recipes_for` /
+  `recipes_uses` take a fluid id. (Not yet seen in game.)
+
 ## Other Allay problems found and fixed
 
 * **Crafting could use up everything.** This pack's recipe-book fill put whole stacks in the grid, and `CraftTask`
@@ -166,6 +200,13 @@ Screenshots: 04 (empty terminal), 05-ae2-terminal-items.
   no route to an ingredient exists it suggests "gathering" a manufactured block (steel casings).
 * Fixed: `craft_plan` picked odd tag members and chains (`vinery:apple_log` for planks; copper ingots from a smelted raw copper
   block) and called an ore `no_recipe`; it now prefers `minecraft:` tag members and gathers ores and `raw_*` drops.
+* `craft_plan` can turn a craftable intermediate into "gather" deep inside a bigger plan (Heavy Engineering inside the
+  Mining Drill, steel sheetmetal inside 16 heavy engineering blocks), probably at its trial limits.
+* Items that differ only by data components (IE blueprint categories) look identical in inventory listings.
+* After a finished `menu_craft` on this lagging server, grid leftovers often still show (`left_in_grid`); `menu_close`
+  returns them, but the report's `inventory_change` counts them as used.
+* The playtest stopped here (Electronics needs the circuit board; Revolver, Core Sample, Seismic Survey, Projector and
+  Mekanism's Universal Cables are untouched).
 * Mekanism GUI values (energy, progress, chemical tanks) are not in `menu_get`.
 * The very first `screen_click` on "Create New World" timed out after 30 s instead of answering `busy`.
 * `stop.sh` used to kill the game without saving: the inventory rolled back to the last autosave. Even with

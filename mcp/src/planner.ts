@@ -21,6 +21,8 @@ export interface RecipeIngredient {
 export interface RecipeView {
   id: string;
   type: string;
+  /** Another recipe the crafting grid picks for these ingredients (crafting this one gives its item instead). */
+  shadowed_by?: { recipe: string; makes: string };
   ingredients: RecipeIngredient[];
   result?: { id: string; count: number } | null;
   grid?: { w: number; h: number };
@@ -121,7 +123,9 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
   const rank = (r: RecipeView, item: string) => {
     const idx = req.preferTypes.indexOf(r.type);
     const own = r.id.split(":")[0] === item.split(":")[0] ? 0 : 100;
-    return (idx === -1 ? req.preferTypes.length : idx) * 1000 + own + r.ingredients.length;
+    // A recipe the grid overrides with another one (shadowed_by) makes something else: last resort only.
+    const shadowed = r.shadowed_by ? 500 : 0;
+    return (idx === -1 ? req.preferTypes.length : idx) * 1000 + own + shadowed + r.ingredients.length;
   };
 
   const atHand = (r: RecipeView, st: State) =>

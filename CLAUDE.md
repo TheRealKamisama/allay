@@ -93,6 +93,7 @@ dev.allay
 │                              ae2/ = ae2.* reads an open ME terminal's client-side repo and sends its interaction
 │                              packets (extract, autocraft)
 │                              ie/ = ie.multiblock(s): IE's MultiblockHandler templates as build_blueprint blueprints
+│                              polymorph/ = selects CraftTask's recipe through Polymorph's own message
 └─ mixin/                      PlayerListMixin (bot listener + respawn); client/: GuiGraphics/Screen/Gui
                                text capture, ScreenModifierMixin (ForcedModifiers: synthetic shift/ctrl/alt)
 ```
@@ -146,6 +147,8 @@ dev.allay
 * Menu moves are judged after the server answered (`MenuSettleTask`): AE2 and other mods move shift-clicked items only
   server-side. Ghost/filter slots ignore plain container clicks; `screen.click` with `slot` goes through the mod's screen.
   `MenuInfo` marks slots `ghost` / `display` / `output` by class name.
+* `recipes.for` takes fluid ids too (the index records fluids under `fluid`/`id` keys) and marks `shadowed_by` a crafting
+  recipe the grid would not make from its own ingredients; `craft_plan` and `menu_craft item=` rank those last.
 * `action.mine` refuses (`needs_tool`) a block that would drop nothing unless `allow_no_drop`; `CraftTask` takes each
   result with a plain click (one craft) because a shift-click crafts everything a recipe-book fill put in the grid.
 * Handlers that can run while the game loop is blocked (screen clicks that load a world) register

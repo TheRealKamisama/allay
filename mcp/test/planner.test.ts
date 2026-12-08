@@ -271,6 +271,23 @@ describe("planCraft", () => {
     expect(plan.missing.map((m) => m.item)).toEqual(["minecraft:oak_log"]);
   });
 
+  it("passes over a recipe the grid overrides with another one", async () => {
+    const mixed = R("quark:mixed_chest_wood", "minecraft:crafting", ["minecraft:chest", 4], [["minecraft:oak_log"]], [1, 1]);
+    mixed.shadowed_by = { recipe: "quark:oak_chest_wood", makes: "quark:oak_chest" };
+    const rs: RecipeView[] = [
+      mixed,
+      R("minecraft:chest", "minecraft:crafting", ["minecraft:chest", 1], [["minecraft:oak_planks"]], [1, 1]),
+      R("minecraft:oak_planks", "minecraft:crafting", ["minecraft:oak_planks", 4], [["minecraft:oak_log"]], [1, 1]),
+    ];
+    const src = {
+      recipesFor: async (item: string) => rs.filter((r) => r.result?.id === item),
+      inventory: async () => [{ id: "minecraft:oak_log", count: 8 }],
+      tagItems: async () => [],
+    };
+    const plan = await planCraft(src, req("minecraft:chest"));
+    expect(plan.steps.map((s) => s.recipe)).toEqual(["minecraft:oak_planks", "minecraft:chest"]);
+  });
+
   it("deep in a tree, takes the recipe whose ingredients are at hand", async () => {
     // a <- b <- c <- d <- stick: past the depth where several recipes are tried.
     const rs: RecipeView[] = [
