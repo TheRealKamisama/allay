@@ -138,10 +138,11 @@ export function nativeTools(config: AllayConfig, addConnection: (c: BridgeConnec
       },
       async run(args, ctx: ToolContext) {
         const c = ctx.pick(args.connection);
-        const infos = new Map<string, Promise<{ places_block?: string; tags?: string[] }>>();
+        type ItemInfo = { places_block?: string; tags?: string[]; fluid?: { id: string; amount_mb: number; empty_container?: string } };
+        const infos = new Map<string, Promise<ItemInfo>>();
         const info = (item: string) => {
           let p = infos.get(item);
-          if (!p) infos.set(item, (p = c.call("item.info", { item, tags: true }) as Promise<{ places_block?: string; tags?: string[] }>));
+          if (!p) infos.set(item, (p = c.call("item.info", { item, tags: true }) as Promise<ItemInfo>));
           return p;
         };
         // Items in the ME network, when asked: the open terminal's list (ae2.terminal fails with a clear error otherwise).
@@ -150,18 +151,33 @@ export function nativeTools(config: AllayConfig, addConnection: (c: BridgeConnec
           const t = (await c.call("ae2.terminal", { limit: 500 })) as { entries?: { id: string; amount: number; type?: string }[] };
           for (const e of t.entries ?? []) if (!e.type && e.amount > 0) network.push({ id: e.id, count: Math.min(e.amount, 1e9) });
         }
+        // Fluids held in buckets, tanks and cells count in mB (player.inventory lists them as "fluid" on the item).
+        const heldFluids = new Set<string>();
         const plan = await planCraft(
           {
             recipesFor: async (item) =>
               ((await c.call("recipes.for", { item, limit: 50, detail: false })) as { recipes: never[] }).recipes,
             inventory: async () => {
               if (args.use_inventory === false) return [];
-              const inv = (await c.call("player.inventory", {})) as { items?: { id: string; count: number }[] };
-              return [...(inv.items ?? []), ...network];
+              const inv = (await c.call("player.inventory", {})) as {
+                items?: { id: string; count: number; fluid?: { id: string; amount_mb: number } }[];
+              };
+              const fluidStacks = (inv.items ?? [])
+                .filter((i) => i.fluid)
+                .map((i) => ({ id: i.fluid!.id, count: i.fluid!.amount_mb * i.count }));
+              for (const f of fluidStacks) heldFluids.add(f.id);
+              return [...(inv.items ?? []), ...fluidStacks, ...network];
             },
             tagItems: async (tag) =>
               ((await c.call("registry.tag", { tag, limit: 64 })) as { items: string[] }).items ?? [],
             isBlock: async (item) => Boolean((await info(item)).places_block),
+            containedFluid: async (item) => {
+              const f = (await info(item)).fluid;
+              return f ? { fluid: f.id, amount: f.amount_mb, ...(f.empty_container ? { empty: f.empty_container } : {}) } : null;
+            },
+            get fluids() {
+              return [...heldFluids];
+            },
             isStorageBlock: async (item) => ((await info(item)).tags ?? []).some((t) => t.startsWith("#c:storage_blocks")),
           },
           {

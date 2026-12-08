@@ -288,6 +288,148 @@ describe("planCraft", () => {
     expect(plan.steps.map((s) => s.recipe)).toEqual(["minecraft:oak_planks", "minecraft:chest"]);
   });
 
+  it("plans the fluids a machine takes, in mB, through the machines that make them", async () => {
+    const fluidRecipe = (id: string, type: string, result: [string, number, boolean?], items: string[][], other: object[]): RecipeView => ({
+      id,
+      type,
+      result: { id: result[0], count: result[1], ...(result[2] ? { fluid: true } : {}) },
+      ingredients: items.map((i) => ({ items: i })),
+      other_inputs: other,
+    });
+    const rs: RecipeView[] = [
+      fluidRecipe("ie:bottling/duroplast_plate", "ie:bottling_machine", ["ie:plate_duroplast", 1], [["ie:mold_plate"]],
+        [{ fluid: "ie:phenolic_resin", tag: "c:phenolic_resin", amount: 250 }]),
+      fluidRecipe("ie:refinery/resin", "ie:refinery", ["ie:phenolic_resin", 8, true], [],
+        [{ fluid: "ie:acetaldehyde", amount: 12 }, { fluid: "ie:creosote", amount: 8 }]),
+      // Ethanol from three mods; only IE's is made here.
+      fluidRecipe("ie:refinery/acetaldehyde", "ie:refinery", ["ie:acetaldehyde", 8, true], [],
+        [{ fluid: "pneumaticcraft:ethanol", alternatives: ["pneumaticcraft:ethanol", "ie:ethanol"], amount: 8 }]),
+      fluidRecipe("ie:fermenter/sugar_cane", "ie:fermenter", ["ie:ethanol", 80, true], [["minecraft:sugar_cane"]], []),
+      fluidRecipe("m:wet_sponge", "m:soaker", ["m:wet_sponge", 1], [["m:sponge"]], [{ fluid: "minecraft:water", amount: 1000 }]),
+    ];
+    const src = {
+      recipesFor: async (item: string) => rs.filter((r) => r.result?.id === item),
+      // A bucket of creosote: the item, and its 1000 mB.
+      inventory: async () => [
+        { id: "ie:mold_plate", count: 1 },
+        { id: "ie:creosote_bucket", count: 1 },
+        { id: "ie:creosote", count: 1000 },
+        { id: "minecraft:sugar_cane", count: 64 },
+        { id: "m:sponge", count: 1 },
+      ],
+      tagItems: async () => [],
+      fluids: ["ie:creosote"],
+    };
+    const plan = await planCraft(src, req("ie:plate_duroplast"));
+    expect(plan.complete).toBe(true);
+    const step = (r: string) => plan.steps.find((s) => s.recipe === r)!;
+    expect(step("ie:refinery/resin").crafts).toBe(32); // 250 mB at 8 per run
+    expect(step("ie:refinery/resin").fluid).toBe(true);
+    expect(step("ie:refinery/acetaldehyde").crafts).toBe(48); // 384 mB
+    expect(step("ie:fermenter/sugar_cane").crafts).toBe(5); // 384 mB at 80 per cane
+    expect(step("ie:bottling/duroplast_plate").inputs).toContainEqual({ item: "ie:phenolic_resin", count: 250, fluid: true });
+    expect(step("ie:bottling/duroplast_plate").also_needs).toBeUndefined();
+    expect(plan.from_inventory).toContainEqual({ item: "ie:creosote", count: 256 });
+
+    // Water has no recipe: gathered, in mB.
+    const wet = await planCraft(src, req("m:wet_sponge"));
+    expect(wet.missing).toEqual([{ item: "minecraft:water", count: 1000, reason: "gather", fluid: true }]);
+  });
+
+  it("never gathers a block its own mod crafts, and names what blocks the route instead", async () => {
+    // drill <- heavy engineering (a block) <- steel ingots, which only loop with the steel block here.
+    const rs: RecipeView[] = [
+      R("ie:drill", "minecraft:crafting", ["ie:drill", 1], [["ie:heavy_engineering"], ["minecraft:stick"]], [1, 2]),
+      R("ie:heavy_engineering", "minecraft:crafting", ["ie:heavy_engineering", 4], [["ie:ingot_steel"], ["ie:ingot_steel"], ["ie:ingot_steel"], ["ie:ingot_steel"]], [2, 2]),
+      R("ie:ingot_steel_from_block", "minecraft:crafting", ["ie:ingot_steel", 9], [["ie:storage_steel"]], [1, 1]),
+      R("ie:storage_steel", "minecraft:crafting", ["ie:storage_steel", 1], Array(9).fill(["ie:ingot_steel"]), [3, 3]),
+    ];
+    const src = {
+      recipesFor: async (item: string) => rs.filter((r) => r.result?.id === item),
+      inventory: async () => [{ id: "minecraft:stick", count: 1 }],
+      tagItems: async () => [],
+      isBlock: async (item: string) => item === "ie:heavy_engineering" || item === "ie:storage_steel",
+    };
+    const plan = await planCraft(src, req("ie:drill"));
+    expect(plan.missing.map((m) => m.item)).not.toContain("ie:heavy_engineering");
+    expect(plan.steps.map((s) => s.recipe)).toContain("ie:heavy_engineering");
+  });
+
+  it("among a tag's equal members, takes the recipe's own mod's", async () => {
+    const rs: RecipeView[] = [
+      R("ie:plate_silver", "minecraft:crafting", ["ie:plate_silver", 1], [["nc:silver_ingot", "ie:ingot_silver"]], [1, 1]),
+      R("nc:silver_ingot", "minecraft:smelting", ["nc:silver_ingot", 1], [["nc:silver_ore"]]),
+      // Fluid-only (NuclearCraft's ingot former): not "made from what is held" when the fluid is not held.
+      { id: "nc:ingot_former", type: "nc:ingot_former", result: { id: "nc:silver_ingot", count: 1 }, ingredients: [],
+        other_inputs: [{ fluid: "nc:silver", amount: 144 }] },
+      R("ie:ingot_silver", "minecraft:smelting", ["ie:ingot_silver", 1], [["ie:ore_silver"]]),
+    ];
+    const src = {
+      recipesFor: async (item: string) => rs.filter((r) => r.result?.id === item),
+      inventory: async () => [],
+      tagItems: async () => [],
+    };
+    const plan = await planCraft(src, req("ie:plate_silver"));
+    expect(plan.steps.at(-1)!.inputs).toEqual([{ item: "ie:ingot_silver", count: 1 }]);
+  });
+
+  it("deep in a tree, smelts the ore rather than unpacking a storage block", async () => {
+    // a <- b <- c <- d <- silver ingot: past the depth where several recipes are tried.
+    const rs: RecipeView[] = [
+      R("m:a", "minecraft:crafting", ["m:a", 1], [["m:b"]], [1, 1]),
+      R("m:b", "minecraft:crafting", ["m:b", 1], [["m:c"]], [1, 1]),
+      R("m:c", "minecraft:crafting", ["m:c", 1], [["m:d"]], [1, 1]),
+      R("m:d", "minecraft:crafting", ["m:d", 1], [["ie:ingot_silver"]], [1, 1]),
+      R("ie:ingot_silver_from_block", "minecraft:crafting", ["ie:ingot_silver", 9], [["ie:storage_silver"]], [1, 1]),
+      R("ie:ingot_silver", "minecraft:smelting", ["ie:ingot_silver", 1], [["ie:ore_silver"]]),
+    ];
+    const src = {
+      recipesFor: async (item: string) => rs.filter((r) => r.result?.id === item),
+      inventory: async () => [],
+      tagItems: async () => [],
+      isBlock: async (item: string) => item.includes("ore") || item.includes("storage"),
+    };
+    const plan = await planCraft(src, req("m:a"));
+    expect(plan.missing.map((m) => m.item)).toEqual(["ie:ore_silver"]);
+  });
+
+  it("fills a bucket with a fluid the plan makes", async () => {
+    const rs: RecipeView[] = [
+      R("ie:treated_wood", "minecraft:crafting", ["ie:treated_wood", 8], [...Array(8).fill(["minecraft:oak_planks"]), ["ie:creosote_bucket"]], [3, 3]),
+      { id: "ie:cokeoven/coke", type: "ie:coke_oven", result: { id: "ie:creosote", count: 500, fluid: true },
+        ingredients: [{ items: ["minecraft:coal"], count: 16 }] },
+    ];
+    const src = {
+      recipesFor: async (item: string) => rs.filter((r) => r.result?.id === item),
+      inventory: async () => [{ id: "minecraft:oak_planks", count: 8 }, { id: "minecraft:coal", count: 32 }, { id: "minecraft:bucket", count: 1 }],
+      tagItems: async () => [],
+      containedFluid: async (item: string) => (item === "ie:creosote_bucket" ? { fluid: "ie:creosote", amount: 1000, empty: "minecraft:bucket" } : null),
+    };
+    const plan = await planCraft(src, req("ie:treated_wood", 8));
+    expect(plan.complete).toBe(true);
+    expect(plan.steps.map((s) => s.recipe)).toEqual(["ie:cokeoven/coke", "fill", "ie:treated_wood"]);
+    expect(plan.steps[0]!.crafts).toBe(2); // 1000 mB at 500 per run
+    expect(plan.steps[1]!.inputs).toEqual([{ item: "ie:creosote", count: 1000, fluid: true }, { item: "minecraft:bucket", count: 1 }]);
+    expect(plan.machines).toEqual(["ie:coke_oven"]);
+  });
+
+  it("mines raw ore that only packs and unpacks", async () => {
+    const rs: RecipeView[] = [
+      R("ie:dust_silver", "minecraft:crafting", ["ie:dust_silver", 1], [["ie:raw_silver"], ["ie:hammer"]], [1, 2]),
+      R("ie:raw_silver_from_block", "minecraft:crafting", ["ie:raw_silver", 9], [["ie:raw_silver_block"]], [1, 1]),
+      R("ie:raw_silver_block", "minecraft:crafting", ["ie:raw_silver_block", 1], Array(9).fill(["ie:raw_silver"]), [3, 3]),
+      { id: "eio:sag_milling/silver_ore", type: "enderio:sag_milling", result: { id: "ie:raw_silver", count: 1 }, ingredients: [{ items: ["ie:ore_silver"] }] },
+    ];
+    const src = {
+      recipesFor: async (item: string) => rs.filter((r) => r.result?.id === item),
+      inventory: async () => [{ id: "ie:hammer", count: 1 }],
+      tagItems: async () => [],
+    };
+    const plan = await planCraft(src, req("ie:dust_silver"));
+    expect(plan.missing).toEqual([{ item: "ie:raw_silver", count: 1, reason: "gather" }]);
+    expect(plan.steps.map((s) => s.recipe)).toEqual(["ie:dust_silver"]);
+  });
+
   it("deep in a tree, takes the recipe whose ingredients are at hand", async () => {
     // a <- b <- c <- d <- stick: past the depth where several recipes are tried.
     const rs: RecipeView[] = [

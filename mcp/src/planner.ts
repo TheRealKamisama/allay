@@ -24,7 +24,8 @@ export interface RecipeView {
   /** Another recipe the crafting grid picks for these ingredients (crafting this one gives its item instead). */
   shadowed_by?: { recipe: string; makes: string };
   ingredients: RecipeIngredient[];
-  result?: { id: string; count: number } | null;
+  /** count is in mB when fluid is true. */
+  result?: { id: string; count: number; fluid?: boolean } | null;
   grid?: { w: number; h: number };
   /** Non-item inputs of a modded machine recipe (chemicals, fluids). */
   other_inputs?: unknown[];
@@ -38,6 +39,10 @@ export interface PlannerSources {
   isBlock?(item: string): Promise<boolean>;
   /** Whether the item is a storage block (tag c:storage_blocks/...): gathering one counts as gathering what it holds. */
   isStorageBlock?(item: string): Promise<boolean>;
+  /** Ids among inventory() that are fluids held in containers (counts in mB). */
+  fluids?: string[];
+  /** For a filled container item (a bucket of creosote): its fluid, amount and empty container. */
+  containedFluid?(item: string): Promise<{ fluid: string; amount: number; empty?: string } | null>;
 }
 
 export interface PlanRequest {
@@ -55,9 +60,12 @@ export interface PlanStep {
   station: string;
   crafts: number;
   produces: number;
-  inputs: { item: string; count: number }[];
-  /** Per craft: chemicals, fluids and the like the machine also consumes (not items). */
+  /** Fluid inputs have fluid: true and count in mB. */
+  inputs: { item: string; count: number; fluid?: boolean }[];
+  /** Per craft: chemicals and the like the machine also consumes (not items, not fluids the plan makes). */
   also_needs?: unknown[];
+  /** The step makes a fluid: crafts and produces are in mB of it. */
+  fluid?: boolean;
 }
 
 export interface Plan {
@@ -90,7 +98,9 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
   const getRecipes = async (item: string) => {
     let r = recipeCache.get(item);
     if (!r) {
-      r = (await src.recipesFor(item)).filter((x) => x.result && x.result.id === item && x.ingredients.length > 0);
+      // A recipe needs some input: items, or fluids alone (a refinery).
+      const fluidIn = (x: RecipeView) => (x.other_inputs ?? []).some((o) => typeof (o as { fluid?: unknown }).fluid === "string");
+      r = (await src.recipesFor(item)).filter((x) => x.result && x.result.id === item && (x.ingredients.length > 0 || fluidIn(x)));
       recipeCache.set(item, r);
     }
     return r;
@@ -118,6 +128,8 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
   };
 
   const notes = new Set<string>();
+  /** Ids the plan handles as fluids (amounts in mB). */
+  const fluids = new Set<string>(src.fluids ?? []);
   // Preferred types first; within a type, the item's own mod's recipe (vanilla planks from oak logs, not Vinery's from
   // apple logs), then the fewest ingredients.
   const rank = (r: RecipeView, item: string) => {
@@ -125,16 +137,36 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
     const own = r.id.split(":")[0] === item.split(":")[0] ? 0 : 100;
     // A recipe the grid overrides with another one (shadowed_by) makes something else: last resort only.
     const shadowed = r.shadowed_by ? 500 : 0;
-    return (idx === -1 ? req.preferTypes.length : idx) * 1000 + own + shadowed + r.ingredients.length;
+    // Unpacking a storage block (1 -> 9) or packing nine nuggets is a conversion, not a source: below smelting the ore,
+    // which deep in a tree (one recipe tried) is the route that ends somewhere real.
+    const conversion = isPacking(r) ? 1500 : 0;
+    return (idx === -1 ? req.preferTypes.length : idx) * 1000 + own + shadowed + conversion + r.ingredients.length;
   };
 
-  const atHand = (r: RecipeView, st: State) =>
-    r.ingredients.every((i) => i.items.length === 0 || i.items.some((x) => (st.pool.get(x) ?? 0) + (st.surplus.get(x) ?? 0) > 0));
+  /** Every input of the recipe is held (in the pool or surplus): items, and fluids (any alternative). */
+  const heldIn = (r: RecipeView, st: State, withSurplus: boolean) => {
+    const has = (x: string) => (st.pool.get(x) ?? 0) + (withSurplus ? (st.surplus.get(x) ?? 0) : 0) > 0;
+    const fluidIns = (r.other_inputs ?? [])
+      .map((o) => o as { fluid?: unknown; alternatives?: unknown })
+      .filter((o) => typeof o.fluid === "string");
+    if (r.ingredients.length === 0 && fluidIns.length === 0) return false;
+    return (
+      r.ingredients.every((i) => i.items.length === 0 || i.items.some(has)) &&
+      fluidIns.every((o) => [o.fluid as string, ...(Array.isArray(o.alternatives) ? (o.alternatives as string[]) : [])].some(has))
+    );
+  };
+  const atHand = (r: RecipeView, st: State) => heldIn(r, st, true);
 
   /** Pick an ingredient option: held > craftable from what we hold > craftable at all > first listed. */
-  const chooseOption = async (options: string[], st: State, already: Map<string, number>) => {
-    // Among equals, vanilla items first: a tag's first member is often an obscure modded variant (apple logs).
-    const ordered = [...options.filter((o) => o.startsWith("minecraft:")), ...options.filter((o) => !o.startsWith("minecraft:"))];
+  const chooseOption = async (options: string[], st: State, already: Map<string, number>, recipeNs?: string) => {
+    // Among equals, vanilla items first: a tag's first member is often an obscure modded variant (apple logs). Then the
+    // recipe's own mod's member (IE's silver ingot for IE's silver plate, not NuclearCraft's).
+    const own = (o: string) => recipeNs !== undefined && o.split(":")[0] === recipeNs;
+    const ordered = [
+      ...options.filter((o) => o.startsWith("minecraft:")),
+      ...options.filter((o) => !o.startsWith("minecraft:") && own(o)),
+      ...options.filter((o) => !o.startsWith("minecraft:") && !own(o)),
+    ];
     let best = ordered[0]!;
     let bestScore = Infinity;
     for (const o of ordered.slice(0, 8)) {
@@ -144,7 +176,7 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
         const rs = await getRecipes(o);
         if (rs.length === 0) score = 3;
         else {
-          const fromHeld = rs.some((r) => r.ingredients.every((i) => i.items.length === 0 || i.items.some((x) => (st.pool.get(x) ?? 0) > 0)));
+          const fromHeld = rs.some((r) => heldIn(r, st, false));
           score = fromHeld ? 1 : 2;
         }
       }
@@ -169,9 +201,15 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
     const addMissing = (reason: Missing["reason"], into: State = st) => {
       const m = into.missing.get(item);
       const w = m?.weight ?? (reason === "gather" && weight > 1 ? weight : undefined);
-      into.missing.set(item, { count: (m?.count ?? 0) + rest, reason: m?.reason ?? reason, ...(w ? { weight: w } : {}) });
+      into.missing.set(item, {
+        count: (m?.count ?? 0) + rest,
+        reason: m?.reason ?? reason,
+        ...(w ? { weight: w } : {}),
+        ...(fluids.has(item) ? { fluid: true } : {}),
+      });
     };
     const all = await getRecipes(item);
+    if (all.some((r) => r.result?.fluid && r.result.id === item)) fluids.add(item);
     // A block (a log, sand) can be mined or found: when its recipes only run into loops or depth, gather it. Not a
     // storage block of what we are making (a cast iron block while making cast iron ingots): nobody finds those.
     // A storage block is crafted from what we make and crafted back into it; clay, made from clay balls, only turns back
@@ -188,7 +226,17 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
     // A vanilla item that only modded machines make (clay balls from Botania) is what vanilla players gather: a block
     // drop, a mob drop.
     const vanillaDrop = item.startsWith("minecraft:") && all.length > 0 && all.every((r) => !r.type.startsWith("minecraft:"));
-    const block = depth > 0 && !storage && (vanillaDrop || (await isBlock(item)));
+    // A block its own mod crafts (Heavy Engineering, sheet metal, Quark's raw copper bricks, planks) is made, not found:
+    // never offer to gather it, even when its route runs into a loop further down; the plan then names that.
+    const ns = item.split(":")[0];
+    const manufactured = all.some(
+      (r) =>
+        r.type === "minecraft:crafting" &&
+        r.id.split(":")[0] === ns &&
+        r.ingredients.length > 0 &&
+        !r.ingredients.some((i) => i.items.includes(item)),
+    );
+    const block = depth > 0 && !storage && !manufactured && (vanillaDrop || (await isBlock(item)));
     // Mining a block of nickel to get nickel is mining nine ingots' worth: weigh it as what it holds.
     if (block && !vanillaDrop && src.isStorageBlock && (await src.isStorageBlock(item).catch(() => false))) {
       const sizes = all
@@ -206,6 +254,35 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
       .sort((a, b) => rank(a, item) + (atHand(a, st) ? 0 : 50) - (rank(b, item) + (atHand(b, st) ? 0 : 50)));
     // No recipe at all: an ore or other block is mined, and raw_* items are what ores drop, so say "gather".
     // Vanilla items without any recipe (string, bones, clay balls) drop from blocks or mobs: "gather" as well.
+    // A filled container with no recipe of its own (a bucket of creosote) is filled: the fluid plus the empty container.
+    if (candidates.length === 0 && src.containedFluid) {
+      const c = await src.containedFluid(item).catch(() => null);
+      if (c && c.amount > 0) {
+        fluids.add(c.fluid);
+        const nextVisiting = new Set(visiting).add(item);
+        await need(st, c.fluid, c.amount * rest, depth + 1, nextVisiting);
+        if (c.empty) await need(st, c.empty, rest, depth + 1, nextVisiting);
+        st.steps.push({
+          item,
+          recipe: "fill",
+          type: "fill",
+          station: "fill",
+          crafts: rest,
+          produces: rest,
+          inputs: [
+            { item: c.fluid, count: c.amount * rest, fluid: true },
+            ...(c.empty ? [{ item: c.empty, count: rest }] : []),
+          ],
+        });
+        notes.add("A `fill` step fills empty containers with a fluid: a machine's container slots (the coke oven's), or " +
+          "action_use_block with the empty container on a tank that holds it.");
+        return;
+      }
+    }
+    // Raw ore drops are mined: their recipes only pack or unpack them (raw silver <-> its block) or process ore in a
+    // machine (a SAG mill, a laser drill).
+    if (RAW_DROP.test(item) && candidates.length > 0 && candidates.every((r) => isPacking(r) || !r.type.startsWith("minecraft:")))
+      return addMissing("gather");
     if (candidates.length === 0)
       return addMissing(all.length > 0 ? "cycle" : block || RAW_DROP.test(item) || item.startsWith("minecraft:") ? "gather" : "no_recipe");
 
@@ -263,13 +340,28 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
       // Never the item itself or one we are already making: Chipped's "log from chipped log" lists the log itself.
       const usable = all.filter((o) => o !== item && !visiting.has(o));
       const options = usable.length > 0 ? usable : all;
-      const choice = await chooseOption(options, st, inputs);
+      const choice = await chooseOption(options, st, inputs, recipe.id.split(":")[0]);
       if (ing.kept) {
         if (!inputs.has(choice)) inputs.set(choice, 1);
         kept.add(choice);
         continue;
       }
       inputs.set(choice, (inputs.get(choice) ?? 0) + (ing.count ?? 1) * crafts);
+    }
+
+    // Fluids the machine takes (IE's bottling machine: 250 mB of phenolic resin) are planned like items, in mB.
+    const otherNeeds: unknown[] = [];
+    for (const o of recipe.other_inputs ?? []) {
+      const f = o as { fluid?: unknown; amount?: unknown; alternatives?: unknown };
+      if (typeof f.fluid === "string") {
+        // Alternatives (a fluid tag, a compound ingredient: three mods' ethanol): one held or makeable first.
+        const alts = Array.isArray(f.alternatives) ? f.alternatives.filter((x): x is string => typeof x === "string") : [];
+        const options = [...new Set([f.fluid, ...alts])];
+        const choice = options.length > 1 ? await chooseOption(options, st, inputs, recipe.id.split(":")[0]) : f.fluid;
+        fluids.add(choice);
+        const amount = typeof f.amount === "number" && f.amount > 0 ? f.amount : 1000;
+        inputs.set(choice, (inputs.get(choice) ?? 0) + amount * crafts);
+      } else otherNeeds.push(o);
     }
 
     const nextVisiting = new Set(visiting).add(item);
@@ -289,14 +381,18 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
       station,
       crafts,
       produces: produced,
-      inputs: [...inputs.entries()].map(([i, c]) => ({ item: i, count: c })),
-      ...(recipe.other_inputs?.length ? { also_needs: recipe.other_inputs } : {}),
+      inputs: [...inputs.entries()].map(([i, c]) => ({ item: i, count: c, ...(fluids.has(i) ? { fluid: true } : {}) })),
+      ...(otherNeeds.length ? { also_needs: otherNeeds } : {}),
+      ...(recipe.result?.fluid ? { fluid: true } : {}),
     });
   }
 
   const root: State = { pool, surplus: new Map(), steps: [], missing: new Map(), fromInv: new Map(), owned: new Set(pool.keys()) };
   await need(root, req.item, req.count, 0, new Set());
 
+  if (fluids.size > 0 || root.steps.some((s) => s.fluid))
+    notes.add("Fluid amounts are in mB (1000 = one bucket). Move fluids with a bucket or tank (action_use_block on the " +
+      "machine; fluid_change says what moved) or with pipes.");
   for (const s of root.steps) {
     if (["furnace", "blast_furnace", "smoker", "campfire"].includes(s.station))
       notes.add("Smelting/cooking steps also need fuel (not counted).");
@@ -327,6 +423,15 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
   };
 }
 
+/** Unpacking a storage block (1 -> 9) or packing nine of one item: a conversion, not a source. */
+function isPacking(r: RecipeView): boolean {
+  if (r.type !== "minecraft:crafting") return false;
+  const first = r.ingredients[0]?.items[0];
+  const unpack = r.ingredients.length === 1 && (r.result?.count ?? 1) >= 9;
+  const pack = r.ingredients.length === 9 && r.ingredients.every((i) => i.items[0] === first);
+  return unpack || pack;
+}
+
 const TRIAL_DEPTH = 4;
 const MAX_TRIALS = 3;
 const TRIALS_AT = [8, 6];
@@ -336,6 +441,8 @@ interface Missing {
   reason: "no_recipe" | "gather" | "cycle" | "depth_limit";
   /** Cost of gathering one, in raw items: 9 for a block of nickel (it holds nine ingots), 1 otherwise. */
   weight?: number;
+  /** A fluid: count is in mB, and a bucket (1000 mB) costs like one item. */
+  fluid?: boolean;
 }
 
 interface State {
@@ -360,7 +467,7 @@ function cloneState(s: State): State {
   };
 }
 
-const VANILLA_STATIONS = new Set(["inventory", "crafting_table", "furnace", "blast_furnace", "smoker", "campfire", "stonecutter", "smithing_table"]);
+const VANILLA_STATIONS = new Set(["fill", "inventory", "crafting_table", "furnace", "blast_furnace", "smoker", "campfire", "stonecutter", "smithing_table"]);
 
 /** Ore drops (raw_iron, mekanism:raw_osmium): obtained by mining, though not blocks themselves. */
 const RAW_DROP = /:raw_[a-z0-9_]+$/;
@@ -380,7 +487,8 @@ function cost(s: State): number {
 /** Items left to obtain, unweighted (loops and depth limits still count 1000 each). */
 function missingCount(s: State): number {
   let c = 0;
-  for (const m of s.missing.values()) c += m.reason === "cycle" || m.reason === "depth_limit" ? m.count * 1000 : m.count;
+  for (const m of s.missing.values())
+    c += m.fluid ? m.count / 1000 : m.reason === "cycle" || m.reason === "depth_limit" ? m.count * 1000 : m.count;
   return c;
 }
 
@@ -393,7 +501,8 @@ function missingCount(s: State): number {
 function missingCost(s: State): number {
   let c = 0;
   for (const [item, m] of s.missing) {
-    if (m.reason === "cycle" || m.reason === "depth_limit") c += m.count * 1000;
+    if (m.fluid) c += (m.count / 1000) * (m.reason === "gather" ? 1 : 10);
+    else if (m.reason === "cycle" || m.reason === "depth_limit") c += m.count * 1000;
     else if (s.owned.has(item)) c += m.count * 0.1;
     else c += m.reason === "gather" ? m.count * (m.weight ?? 1) : m.count * 10;
   }
@@ -412,10 +521,12 @@ function mergeSteps(steps: PlanStep[]): PlanStep[] {
   const out: PlanStep[] = [];
   const byRecipe = new Map<string, PlanStep>();
   for (const s of steps) {
-    const prev = byRecipe.get(s.recipe);
+    // Fill steps share the recipe "fill": merge them per item.
+    const key = s.recipe === "fill" ? `fill ${s.item}` : s.recipe;
+    const prev = byRecipe.get(key);
     if (!prev) {
       const copy = { ...s, inputs: s.inputs.map((i) => ({ ...i })) };
-      byRecipe.set(s.recipe, copy);
+      byRecipe.set(key, copy);
       out.push(copy);
       continue;
     }
