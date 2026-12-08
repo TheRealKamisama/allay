@@ -76,6 +76,13 @@ public final class CraftTask implements TaskRunner.Task {
             throw RpcException.failed("grid_too_small", "this recipe needs a 3x3 crafting table");
         }
         gridSize = gw * gh;
+        // The menu's last change: waits below end after QUIET ticks without one, not at a fixed deadline, because a
+        // lagging server can answer many seconds after the client predicted a burst of crafts.
+        int h = menuHash(menu);
+        if (h != lastHash) {
+            lastHash = h;
+            changedAt = tick;
+        }
         if (tick < waitUntil) return null;
         if (step == 2) {
             // Leftovers in the grid go back to the inventory, as when a player closes the table.
@@ -94,6 +101,10 @@ public final class CraftTask implements TaskRunner.Task {
                 stableSince = tick;
             }
             if (tick - stableSince < 3 && tick - settleStart < 20) return null;
+            // A lagging server's slot updates can show the cleared grid full again for a while: wait for the last word.
+            boolean gridFull = false;
+            for (int i = 1; i <= gw * gh; i++) gridFull |= menu.getSlot(i).hasItem();
+            if (gridFull && tick - changedAt < QUIET && tick - settleStart < 1200) return null;
             return result();
         }
         if (step == 0) {
@@ -119,7 +130,6 @@ public final class CraftTask implements TaskRunner.Task {
                     }
                 }
                 if (any) {
-                    leftoverDeadline = tick + 100;
                     waitUntil = tick + 2;
                     return null;
                 }
@@ -127,7 +137,7 @@ public final class CraftTask implements TaskRunner.Task {
             for (int i = 1; i <= gw * gh; i++) {
                 if (menu.getSlot(i).hasItem()) {
                     // A lagging server's slot updates can undo the client's predicted move for a moment: wait for it.
-                    if (tick < leftoverDeadline) return null;
+                    if (tick - changedAt < QUIET) return null;
                     ItemStack left = menu.getSlot(i).getItem();
                     if (done == 0) throw RpcException.failed("grid_occupied", Ser.id(left) + " is in the crafting grid and "
                             + "could not go back to the inventory" + (Inv.fits(p, left) ? "" : " (it is full)"));
@@ -144,8 +154,8 @@ public final class CraftTask implements TaskRunner.Task {
                 }
                 // The client's inventory may lag the last craft by a few ticks: look again before stopping short.
                 // A lagging server can take a second or more to send it.
-                if (fillRetryUntil == 0) fillRetryUntil = tick + 30;
-                if (tick < fillRetryUntil) return null;
+                if (fillRetryUntil == 0) fillRetryUntil = tick;
+                if (tick - Math.max(fillRetryUntil, changedAt) < QUIET) return null;
                 JsonObject missing = missing(p);
                 stopNote = "stopped after " + done + " of " + times + (missing.isEmpty()
                         ? ": the grid could not be filled again" : ": out of ingredients, missing " + missing);
@@ -163,7 +173,7 @@ public final class CraftTask implements TaskRunner.Task {
         ItemStack expected = recipe.value().getResultItem(a.level().registryAccess());
         if (out.getItem().isEmpty() || (!expected.isEmpty() && !ItemStack.isSameItem(out.getItem(), expected))) {
             // A lagging server can take a second to answer the fill.
-            if (tick > waitUntil + 30) {
+            if (tick > waitUntil + 30 && tick - changedAt >= QUIET) {
                 ItemStack other = out.getItem();
                 if (!other.isEmpty()) {
                     // Another recipe with the same pattern wins in the grid (Quark's iron plate block over IE's plates).
@@ -308,7 +318,14 @@ public final class CraftTask implements TaskRunner.Task {
     private boolean gridCleared;
     private @Nullable String stopNote;
     private boolean leftoversMoved;
-    private int leftoverDeadline;
+    private static final int QUIET = 40;
+    private int lastHash, changedAt;
+
+    private static int menuHash(AbstractContainerMenu menu) {
+        int h = 1;
+        for (Slot sl : menu.slots) h = h * 31 + ItemStack.hashItemAndComponents(sl.getItem()) * 7 + sl.getItem().getCount();
+        return h * 31 + menu.getCarried().getCount();
+    }
     private int gridSize = 4;
 
     private JsonObject result() {
