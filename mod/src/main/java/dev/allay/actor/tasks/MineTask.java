@@ -187,7 +187,7 @@ public final class MineTask implements TaskRunner.Task {
                 if (treading) a.stopMoving();
                 if (!collect) return result(tick);
                 phase = Phase.COLLECT;
-                collector = new CollectTask(a, Vec3.atCenterOf(pos), 4.0, 60);
+                collector = new CollectTask(a, Vec3.atCenterOf(pos), 4.0, 120);
                 return null;
             }
             case COLLECT -> {

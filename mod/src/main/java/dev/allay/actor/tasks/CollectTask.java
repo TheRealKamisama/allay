@@ -20,6 +20,8 @@ public final class CollectTask implements TaskRunner.Task {
     private @Nullable ItemEntity chasing;
     private int start = -1;
     private int idleSince = -1;
+    private boolean timedOut;
+    private java.util.Map<String, Integer> before = java.util.Map.of();
     private final java.util.Set<Integer> unreachable = new java.util.HashSet<>();
 
     private final java.util.Map<Integer, ItemEntity> seen = new java.util.HashMap<>();
@@ -47,8 +49,15 @@ public final class CollectTask implements TaskRunner.Task {
 
     @Override
     public @Nullable Object tick(int tick) {
-        if (start < 0) start = tick;
-        if (!a.canMove() || tick - start > maxTicks) return finish();
+        if (start < 0) {
+            start = tick;
+            before = dev.allay.actor.Inv.counts(a.player());
+        }
+        if (!a.canMove()) return finish();
+        if (tick - start > maxTicks) {
+            timedOut = true;
+            return finish();
+        }
         List<ItemEntity> items = a.level().getEntitiesOfClass(ItemEntity.class, new AABB(center, center).inflate(radius),
                 e -> e.isAlive() && !unreachable.contains(e.getId()) && (filter == null || filter.test(e.getItem())));
         // Items the inventory cannot take are left alone (walking onto them would pick nothing up).
@@ -84,12 +93,16 @@ public final class CollectTask implements TaskRunner.Task {
         a.stopMoving();
         JsonObject o = new JsonObject();
         o.addProperty("done", true);
+        JsonObject got = dev.allay.actor.Inv.diff(before, dev.allay.actor.Inv.counts(a.player()));
+        if (!got.isEmpty()) o.add("collected", got);
         AABB area = new AABB(center, center).inflate(radius);
         int left = a.level().getEntitiesOfClass(ItemEntity.class, area,
                 e -> e.isAlive() && (filter == null || filter.test(e.getItem()))).size();
         if (left > 0) {
             o.addProperty("items_left_behind", left);
-            o.addProperty("note", "some drops could not be reached (walled in or out of reach); see world_entities");
+            o.addProperty("note", timedOut
+                    ? "ran out of time before picking up everything; action_collect_items picks up the rest"
+                    : "some drops could not be reached (walled in or out of reach); see world_entities");
         }
         // Drops that left the area while we chased them: sinking in water, falling off an edge, carried by a current.
         com.google.gson.JsonArray gone = new com.google.gson.JsonArray();
