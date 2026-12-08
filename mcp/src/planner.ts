@@ -116,9 +116,12 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
   };
 
   const notes = new Set<string>();
-  const rank = (r: RecipeView) => {
+  // Preferred types first; within a type, the item's own mod's recipe (vanilla planks from oak logs, not Vinery's from
+  // apple logs), then the fewest ingredients.
+  const rank = (r: RecipeView, item: string) => {
     const idx = req.preferTypes.indexOf(r.type);
-    return (idx === -1 ? req.preferTypes.length : idx) * 1000 + r.ingredients.length;
+    const own = r.id.split(":")[0] === item.split(":")[0] ? 0 : 100;
+    return (idx === -1 ? req.preferTypes.length : idx) * 1000 + own + r.ingredients.length;
   };
 
   /** Pick an ingredient option: held > craftable from what we hold > craftable at all > first listed. */
@@ -191,7 +194,7 @@ export async function planCraft(src: PlannerSources, req: PlanRequest): Promise<
     // Drop recipes that need something we're already in the middle of making (block <-> ingot loops).
     const candidates = all
       .filter((r) => !r.ingredients.some((i) => i.items.length > 0 && i.items.every((o) => visiting.has(o) || o === item)))
-      .sort((a, b) => rank(a) - rank(b));
+      .sort((a, b) => rank(a, item) - rank(b, item));
     // No recipe at all: an ore or other block is mined, and raw_* items are what ores drop, so say "gather".
     // Vanilla items without any recipe (string, bones, clay balls) drop from blocks or mobs: "gather" as well.
     if (candidates.length === 0)

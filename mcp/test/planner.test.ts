@@ -255,4 +255,19 @@ describe("planCraft", () => {
     expect(plan.steps.map((s) => s.item)).toEqual(["ie:coil_lv", "ie:dynamo"]);
     expect(plan.missing.map((m) => m.item)).toEqual(["ie:wire_copper"]);
   });
+
+  it("prefers the item's own mod's recipe among equals", async () => {
+    const rs: RecipeView[] = [
+      R("vinery:oak_planks_from_apple_log", "minecraft:crafting", ["minecraft:oak_planks", 4], [["vinery:apple_log"]], [1, 1]),
+      R("minecraft:oak_planks", "minecraft:crafting", ["minecraft:oak_planks", 4], [["minecraft:oak_log"]], [1, 1]),
+    ];
+    const src = {
+      recipesFor: async (item: string) => rs.filter((r) => r.result?.id === item),
+      inventory: async () => [],
+      tagItems: async () => [],
+      isBlock: async (item: string) => item.endsWith("_log"),
+    };
+    const plan = await planCraft(src, req("minecraft:oak_planks", 4));
+    expect(plan.missing.map((m) => m.item)).toEqual(["minecraft:oak_log"]);
+  });
 });
