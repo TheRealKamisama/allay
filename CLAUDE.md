@@ -154,6 +154,7 @@ dev.allay
   inputs (`{"item_input": {"tag", "count"}}`) into ingredients with counts, puts chemicals/fluids in `other_inputs`
   (plan steps: `also_needs`), and marks `kept` ingredients the grid gives back (the IE hammer: one serves all crafts).
   A "storage block" (never gathered) needs crafting recipes both ways; clay, machined back into balls, is dug up.
+  `use_me_network` adds the open AE2 terminal's items to the pool (`native.ts`, via `ae2.terminal`).
 * Bots are real `ServerPlayer`s (`isFakePlayer() == false`) with offline UUIDs and saved player data. NeoForge
   rejects packets on channels that were never negotiated, so `BotPacketListener` drops all outgoing packets.
 

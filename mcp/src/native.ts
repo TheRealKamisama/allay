@@ -126,6 +126,12 @@ export function nativeTools(config: AllayConfig, addConnection: (c: BridgeConnec
               description: "Recipe types to prefer, e.g. ['minecraft:crafting','minecraft:smelting'].",
             },
             use_inventory: { type: "boolean", default: true },
+            use_me_network: {
+              type: "boolean",
+              default: false,
+              description:
+                "Also count what the open Applied Energistics terminal holds (open one with action_use_block first); take those items out with ae2_extract before crafting.",
+            },
           },
           required: ["item"],
         },
@@ -138,14 +144,20 @@ export function nativeTools(config: AllayConfig, addConnection: (c: BridgeConnec
           if (!p) infos.set(item, (p = c.call("item.info", { item, tags: true }) as Promise<{ places_block?: string; tags?: string[] }>));
           return p;
         };
-        return planCraft(
+        // Items in the ME network, when asked: the open terminal's list (ae2.terminal fails with a clear error otherwise).
+        const network: { id: string; count: number }[] = [];
+        if (args.use_me_network === true) {
+          const t = (await c.call("ae2.terminal", { limit: 500 })) as { entries?: { id: string; amount: number; type?: string }[] };
+          for (const e of t.entries ?? []) if (!e.type && e.amount > 0) network.push({ id: e.id, count: Math.min(e.amount, 1e9) });
+        }
+        const plan = await planCraft(
           {
             recipesFor: async (item) =>
               ((await c.call("recipes.for", { item, limit: 50, detail: false })) as { recipes: never[] }).recipes,
             inventory: async () => {
               if (args.use_inventory === false) return [];
               const inv = (await c.call("player.inventory", {})) as { items?: { id: string; count: number }[] };
-              return inv.items ?? [];
+              return [...(inv.items ?? []), ...network];
             },
             tagItems: async (tag) =>
               ((await c.call("registry.tag", { tag, limit: 64 })) as { items: string[] }).items ?? [],
@@ -159,6 +171,14 @@ export function nativeTools(config: AllayConfig, addConnection: (c: BridgeConnec
             preferTypes: (args.prefer_types as string[] | undefined) ?? ["minecraft:crafting", "minecraft:smelting"],
           },
         );
+        if (network.length > 0) {
+          const stored = new Set(network.map((n) => n.id));
+          const fromNetwork = plan.from_inventory.filter((f) => stored.has(f.item));
+          if (fromNetwork.length > 0)
+            plan.notes.push("Some materials counted are in the ME network (and maybe partly in the inventory): ae2_extract them first: " +
+              fromNetwork.map((f) => `${f.item} x${f.count}`).join(", "));
+        }
+        return plan;
       },
     },
   ];
