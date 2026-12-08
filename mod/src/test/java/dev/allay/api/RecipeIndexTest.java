@@ -49,5 +49,16 @@ class RecipeIndexTest {
         assertEquals(3, ings.get(1).getAsJsonObject().get("count").getAsInt());
         assertEquals(2, ings.get(2).getAsJsonObject().getAsJsonArray("items").size());
         assertEquals(0, other.size());
+
+        // Immersive Engineering's sized ingredients.
+        var mold = JsonParser.parseString("""
+                {"type": "immersiveengineering:blueprint", "category": "molds", "result": {"id": "minecraft:stone"},
+                 "inputs": [{"basePredicate": {"tag": "c:ingots/osmium"}, "count": 3}, {"item": "minecraft:shears"}]}""");
+        other = new com.google.gson.JsonArray();
+        ings = RecipeIndex.machineIngredients(mold, other, isItem, tags);
+        assertEquals(2, ings.size());
+        assertEquals("c:ingots/osmium", ings.get(0).getAsJsonObject().get("tag").getAsString());
+        assertEquals(3, ings.get(0).getAsJsonObject().get("count").getAsInt());
+        assertEquals("minecraft:shears", ings.get(1).getAsJsonObject().getAsJsonArray("items").get(0).getAsString());
     }
 }

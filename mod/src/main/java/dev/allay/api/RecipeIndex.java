@@ -101,17 +101,27 @@ public final class RecipeIndex {
         return idx;
     }
 
-    /** Walks recipe JSON; item ids under output-like keys are outputs, others are inputs. */
+    /** A registered fluid that is not also an item id, and not empty. */
+    static boolean isFluid(ResourceLocation rl) {
+        return BuiltInRegistries.FLUID.containsKey(rl) && !BuiltInRegistries.ITEM.containsKey(rl) && !rl.getPath().equals("empty");
+    }
+
+    /** Walks recipe JSON; item and fluid ids under output-like keys are outputs, others are inputs. */
     private static void collectIds(JsonElement el, boolean underOutput, Set<String> outs, Set<String> ins) {
         if (el.isJsonObject()) {
             for (Map.Entry<String, JsonElement> e : el.getAsJsonObject().entrySet()) {
                 boolean out = underOutput || OUTPUT_KEY.matcher(e.getKey()).matches();
                 JsonElement v = e.getValue();
                 if (v.isJsonPrimitive() && v.getAsJsonPrimitive().isString()
-                        && (e.getKey().equals("id") || e.getKey().equals("item") || OUTPUT_KEY.matcher(e.getKey()).matches())) {
+                        && (e.getKey().equals("id") || e.getKey().equals("item") || e.getKey().equals("fluid")
+                                || OUTPUT_KEY.matcher(e.getKey()).matches())) {
                     String s = v.getAsString();
                     ResourceLocation rl = ResourceLocation.tryParse(s);
                     if (rl != null && BuiltInRegistries.ITEM.containsKey(rl) && !s.equals("minecraft:air")) {
+                        (out ? outs : ins).add(rl.toString());
+                    } else if (rl != null && isFluid(rl)) {
+                        // A fluid ({"fluid": ..., "amount": n} or a FluidStack's {"id": ...}): indexed by its id too, so
+                        // recipes.for finds what makes phenolic resin and recipes.uses what takes water.
                         (out ? outs : ins).add(rl.toString());
                     }
                 } else if (!out && e.getKey().equals("tag") && v.isJsonPrimitive() && v.getAsJsonPrimitive().isString()) {
@@ -172,7 +182,8 @@ public final class RecipeIndex {
         if (!res.isEmpty()) {
             o.add("result", dev.allay.bridge.Json.obj("id", Ser.id(res), "count", res.getCount()));
         } else if (!e.outputs().isEmpty()) {
-            String first = e.outputs().iterator().next();
+            // An item output before a fluid one: callers match "result" against the item they want.
+            String first = e.outputs().stream().filter(RecipeIndex::isItem).findFirst().orElse(e.outputs().iterator().next());
             o.add("result", dev.allay.bridge.Json.obj("id", first, "count", e.json() == null ? 1 : outputCount(e.json(), first, false)));
             if (e.outputs().size() > 1) o.add("outputs", dev.allay.bridge.Json.strings(e.outputs()));
         }
@@ -186,11 +197,21 @@ public final class RecipeIndex {
             // custom ingredient failure; data still has the details
         }
         JsonArray other = new JsonArray();
-        if (ings.isEmpty() && e.json() != null) {
-            // A modded machine recipe with its own input fields: read them as ingredients with counts.
-            ings = machineIngredients(e.json(), other, RecipeIndex::isItem, id -> tagItems(id, 8));
-            if (!other.isEmpty()) o.add("other_inputs", other);
+        if (e.json() != null && !e.type().startsWith("minecraft:")) {
+            // A modded machine recipe with its own input fields: read them as ingredients with counts. Some list only
+            // part of their inputs in getIngredients (IE's blueprint recipes leave out the sized ones), so the JSON wins
+            // when it names more.
+            JsonArray fromJson = machineIngredients(e.json(), other, RecipeIndex::isItem, id -> tagItems(id, 8));
+            if (fromJson.size() > ings.size()) ings = fromJson;
+            else other = new JsonArray();
         }
+        if (e.json() != null && e.type().equals("immersiveengineering:blueprint") && e.json().isJsonObject()
+                && e.json().getAsJsonObject().has("category")) {
+            // Made on the Engineer's Workbench, with an Engineer's Blueprint of this category in it.
+            other.add(dev.allay.bridge.Json.obj("blueprint", e.json().getAsJsonObject().get("category").getAsString(),
+                    "note", "an Engineer's Blueprint of this category (immersiveengineering:blueprint) in the Engineer's Workbench"));
+        }
+        if (!other.isEmpty()) o.add("other_inputs", other);
         o.add("ingredients", ings);
         if (ings.isEmpty() && !e.inputs().isEmpty()) {
             // A modded recipe with its own input fields: name what it takes (amounts are in data, detail=true).
@@ -254,8 +275,9 @@ public final class RecipeIndex {
         if (!v.isJsonObject()) return;
         JsonObject o = v.getAsJsonObject();
         int count = Math.max(outerCount, Math.max(intOf(o, "count"), intOf(o, "amount")));
-        if (o.has("ingredient")) {
-            JsonElement inner = o.get("ingredient");
+        if (o.has("ingredient") || o.has("basePredicate")) {
+            // "basePredicate" + "count": Immersive Engineering's sized ingredient.
+            JsonElement inner = o.has("ingredient") ? o.get("ingredient") : o.get("basePredicate");
             if (inner.isJsonArray()) {
                 // A list under "ingredient" holds alternatives for one input: merge them.
                 JsonArray alts = new JsonArray();
