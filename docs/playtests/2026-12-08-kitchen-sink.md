@@ -111,6 +111,20 @@ Screenshots: 04 (empty terminal), 05-ae2-terminal-items.
   the cleanup could not move it, so closing the table threw it off the pad into the sea. Fixed: leftovers go back to
   the inventory before the next fill, the task says why it stops short (`note`) and lists `left_in_grid`, and
   `menu_close` lists grid items it `dropped`. GameTest: sugar from three honey bottles (the bottle comes back).
+* Mechanical Components, Water Wheel and Engineer's Workbench: 32 iron and 16 steel plates by hammer, components,
+  then the dynamo and the workbench by running `craft_plan`'s steps in order with `menu_craft recipe=<id>` (stick ->
+  wire cutter -> copper wire -> wire coils -> LV coil -> dynamo). Problems found on the way, all fixed:
+  * The recipe book skips damaged items, so once the hammer had crafted, `menu_craft` judged the hammer recipes
+    unaffordable, picked foodcraft's 8-iron recipe for IE plates, and stopped multi-craft runs. Affordability and
+    filling now count damaged tools.
+  * That 8-iron pattern is also Quark's iron plate block, which wins in the grid: `no_result` became
+    `recipe_conflict` naming what the grid makes, and `menu_craft item=` prefers the item's own mod's recipe.
+  * On this lagging server the client predicts crafts far ahead of the server (28 plates in 4 s), and the server's
+    slot updates undo predicted moves for seconds. Waits for grid leftovers now last up to 5 s, and reports no longer
+    blame a full inventory unless the item really does not fit.
+  * `craft_plan` "gathered" an LV coil and IE's crafting table (a rule meant for 1:1 conversions), took planks from
+    Vinery's apple logs, and deep in the dynamo tree made sticks from witch hazel branches (a BWG recipe filed under
+    `minecraft:`) instead of the planks at hand. Fixed with three ranking rules, each with a test.
 * `craft_plan` for the Alloy Kiln's inputs showed more planner faults, all fixed:
   * Nickel ingots have 21 recipes in this pack and the planner fetched 12: the furnace recipes came last, so it
     proposed transmuting zinc into nickel in a QMD particle accelerator. It now fetches up to 50, and `recipes.for`
