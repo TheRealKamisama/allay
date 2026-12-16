@@ -92,7 +92,11 @@ public final class TerrainGameTests {
         Script s = spawn(h, "AllayBridge", new BlockPos(4, 7, 4), "survival")
                 .call("action.mine", at(h.absolutePos(new BlockPos(4, 6, 4)), "AllayBridge", "collect", false),
                         r -> check(result(r).get("broken").getAsBoolean(), "broken: " + r))
-                .run("still up there", () -> check(bot(h, "AllayBridge").getY() >= h.absolutePos(new BlockPos(4, 7, 4)).getY() - 0.1, "did not fall"));
+                .run("beside the hole, not over it", () -> {
+                    ServerPlayer p = bot(h, "AllayBridge");
+                    check(p.onGround() && p.getY() == h.absolutePos(new BlockPos(4, 7, 4)).getY()
+                            && Math.floor(p.getX()) != h.absolutePos(new BlockPos(4, 7, 4)).getX(), "fell or walked back: at " + p.position());
+                });
         finish(s, h, "AllayBridge");
     }
 
@@ -212,6 +216,7 @@ public final class TerrainGameTests {
                 .run("36 full stacks", () -> {
                     for (int i = 0; i < 36; i++) bot(h, name).getInventory().setItem(i, of(Items.COBBLESTONE, 64));
                 })
+                .call("action.use_block", at(chest.above(), name), r -> failure(r, "no_block"))
                 .call("action.use_block", open, r -> {
                     JsonObject o = result(r);
                     check(o.has("menu") && o.has("hand_note") && o.get("held").getAsString().equals("minecraft:cobblestone"), "opened: " + r);

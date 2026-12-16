@@ -76,6 +76,18 @@ public final class UseBlockTask implements TaskRunner.Task {
                     if (!approach) throw RpcException.failed("out_of_reach", "block is out of reach; move closer or pass approach=true");
                     if (move == null) move = MoveTask.reach(a, pos);
                     if (move.tick(tick) == null) return null;
+                } else if (move != null) {
+                    a.stopMoving(); // in reach before the walk was over: let go of its keys
+                    move = null;
+                }
+                if (a.level().getBlockState(pos).isAir()) {
+                    // Nobody can click a block they do not see yet, and a server opening a machine the client has not
+                    // received makes some mods drop the connection: give a fresh block a moment to arrive.
+                    if (unseenSince < 0) unseenSince = tick;
+                    if (a.isClientSide() && tick - unseenSince < 10 + a.serverAnswerTicks()) return null;
+                    if (item == null || item == EMPTY_HAND) {
+                        throw RpcException.failed("no_block", "there is no block at " + pos.toShortString() + " to use");
+                    }
                 }
                 if (item == EMPTY_HAND) {
                     if (!Inv.emptyHand(a)) standIn(p);
@@ -152,6 +164,7 @@ public final class UseBlockTask implements TaskRunner.Task {
         }
     }
 
+    private int unseenSince = -1;
     private boolean usedInAir;
     private boolean standIn;
 

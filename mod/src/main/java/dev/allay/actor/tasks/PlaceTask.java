@@ -86,6 +86,9 @@ public final class PlaceTask implements TaskRunner.Task {
                     if (!approach) throw RpcException.failed("out_of_reach", "position is out of reach");
                     if (move == null) move = MoveTask.reach(a, pos);
                     if (move.tick(tick) == null) return null;
+                } else if (move != null) {
+                    a.stopMoving(); // in reach before the walk was over: let go of its keys
+                    move = null;
                 }
                 // Standing in the way (the walk or a pickup ended next to the spot): step back, then place.
                 if (aside == null && inTheWay(p)) {

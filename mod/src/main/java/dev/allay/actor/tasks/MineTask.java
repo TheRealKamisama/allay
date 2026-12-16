@@ -128,7 +128,8 @@ public final class MineTask implements TaskRunner.Task {
                 // In reach but in the water: breaking there is 5-25x slower, so look for a dry spot first.
                 // ... and never break the block we stand on when only water or air is under it.
                 boolean onTopOfIt = p.blockPosition().below().equals(pos) && !dev.allay.actor.PathFinder.solidAt(a.level(), pos.below());
-                if (!inReach(p, pos) || (approach && !moved && (p.isInWater() || onTopOfIt))) {
+                // A walk that began is walked to its end: cut short, its keys stay pressed and carry us back onto the block.
+                if (!inReach(p, pos) || (approach && !moved && (move != null || p.isInWater() || onTopOfIt))) {
                     if (!approach) throw outOfReach(p);
                     if (move == null) {
                         steppingOff = onTopOfIt && inReach(p, pos);
@@ -139,7 +140,9 @@ public final class MineTask implements TaskRunner.Task {
                         if (move.tick(tick) == null) return null;
                     } catch (RpcException e) {
                         // In a shaft there is no side to step to: say what breaking the floor means instead of "no path".
-                        throw steppingOff ? wouldFall() : e;
+                        if (steppingOff) throw wouldFall();
+                        if (!inReach(p, pos) || onTopOfIt) throw e;
+                        a.stopMoving(); // did not get to the best spot, but close enough
                     }
                     moved = true;
                     if (!inReach(p, pos)) throw RpcException.failed("out_of_reach", "could not get within reach of " + pos.toShortString());
