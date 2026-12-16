@@ -126,6 +126,8 @@ public final class ClientBridge extends GameHost {
             if (!hasSessions()) {
                 TextCapture.enabled = false;
                 ClientActor.INSTANCE.tasks().cancel("agent disconnected");
+                // Nobody is left to ask for a guard: the person at the keyboard has the player to themselves.
+                if (ClientActor.INSTANCE.present()) dev.allay.combat.Combat.of(ClientActor.INSTANCE).setGuard(null);
                 if (savedPauseOnLostFocus != null) {
                     Minecraft.getInstance().options.pauseOnLostFocus = savedPauseOnLostFocus;
                     savedPauseOnLostFocus = null;
@@ -139,8 +141,9 @@ public final class ClientBridge extends GameHost {
         main.setBudgetMillis(AllayConfig.TICK_BUDGET_MS.get());
         main.drain();
         if (ClientActor.INSTANCE.present()) {
+            if (!ClientActor.INSTANCE.tasks().hasReflex()) dev.allay.combat.Combat.of(ClientActor.INSTANCE);
             ClientActor.INSTANCE.tasks().tick();
-            if (ClientActor.INSTANCE.tasks().current() == null && hasSessions()) ClientActor.INSTANCE.idleTick();
+            if (!ClientActor.INSTANCE.tasks().busy() && hasSessions()) ClientActor.INSTANCE.idleTick();
         }
         ScreenApi.tick();
         if (events != null) events.tick();

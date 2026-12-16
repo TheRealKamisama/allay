@@ -299,6 +299,17 @@ public final class MineTask implements TaskRunner.Task {
     }
 
     @Override
+    public boolean interruptible() {
+        return true;
+    }
+
+    @Override
+    public void onPause() {
+        a.stopBreaking();
+        a.stopMoving();
+    }
+
+    @Override
     public void onStop() {
         if (move != null) move.onStop();
         if (collector != null) collector.onStop();

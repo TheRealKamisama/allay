@@ -1,0 +1,31 @@
+{
+  "tactics": [
+    {"id": "player", "match": ["minecraft:player"], "tactic": {"style": "auto", "distance": [6, 16], "heal_below": 0.6, "retreat_below": 0.35,
+      "notes": "Unless named as targets, players are fought only after they attacked. They block, heal, run and come back; an axe breaks a raised shield (used by itself when you carry one)."}},
+    {"id": "creeper", "match": ["minecraft:creeper"], "tactic": {"style": "hit_and_run", "distance": [8, 18],
+      "notes": "Explodes when within 3 blocks for 1.5 s. Shot from afar, or hit once and backed away from while the weapon recharges."}},
+    {"id": "archers", "match": ["minecraft:skeleton", "minecraft:stray", "minecraft:bogged", "minecraft:pillager"], "tactic": {"style": "auto", "distance": [5, 14],
+      "notes": "Shoots from up to 15 blocks and backs off. The shield stops its arrows; close in between shots."}},
+    {"id": "enderman", "match": ["minecraft:enderman"], "tactic": {"style": "melee", "crits": true,
+      "notes": "Teleports away from every projectile, so melee only. Leave it alone unless it is angry: 40 health, 7 damage."}},
+    {"id": "blaze", "match": ["minecraft:blaze"], "tactic": {"style": "auto", "distance": [5, 12],
+      "notes": "Flies and shoots bursts of three fireballs that set you on fire: shield up during a burst, fire resistance helps."}},
+    {"id": "ghast", "match": ["minecraft:ghast"], "tactic": {"style": "ranged", "distance": [10, 40],
+      "notes": "Needs a ranged weapon; its fireballs are hit back when they come into reach."}},
+    {"id": "witch", "match": ["minecraft:witch"], "tactic": {"style": "melee",
+      "notes": "Heals itself between its potion throws: stay on it."}},
+    {"id": "brutes", "match": ["minecraft:ravager", "minecraft:iron_golem", "minecraft:piglin_brute", "minecraft:hoglin", "minecraft:zoglin", "minecraft:vindicator"],
+      "tactic": {"style": "hit_and_run", "distance": [8, 18], "heal_below": 0.6, "retreat_below": 0.35,
+      "notes": "Hits for a third of an unarmoured player's health or more: shoot it, or hit and step back."}},
+    {"id": "warden", "match": ["minecraft:warden"], "tactic": {"style": "ranged", "distance": [18, 30], "avoid": true, "retreat_below": 0.6,
+      "notes": "500 health, 30 damage, and a sonic boom through walls and shields within 15 blocks. Sneak away instead of fighting."}},
+    {"id": "wither", "match": ["minecraft:wither"], "tactic": {"style": "ranged", "distance": [9, 18], "heal_below": 0.6, "retreat_below": 0.35,
+      "phases": [{"when": {"target_health_below": 0.5}, "set": {"style": "melee"}}],
+      "notes": "Immune to arrows below half health, when it comes down: melee then. Cannot be hurt while it charges up after summoning."}},
+    {"id": "ender_dragon", "match": ["minecraft:ender_dragon"], "tactic": {"style": "auto", "distance": [6, 40], "focus": ["minecraft:end_crystal"],
+      "notes": "Healed by the end crystals on the towers: shoot those first. Arrows bounce off while it is perched on the fountain: melee the head then, and keep out of its purple breath."}},
+    {"id": "end_crystal", "match": ["minecraft:end_crystal"], "tactic": {"style": "ranged", "distance": [8, 40],
+      "notes": "Explodes when hit: never melee it."}}
+  ]
+}
+

@@ -158,6 +158,17 @@ public final class DigDownTask implements TaskRunner.Task {
     }
 
     @Override
+    public boolean interruptible() {
+        return true;
+    }
+
+    @Override
+    public void onPause() {
+        a.stopBreaking();
+        a.stopMoving();
+    }
+
+    @Override
     public void onStop() {
         if (mining != null) mining.onStop();
         if (collector != null) collector.onStop();

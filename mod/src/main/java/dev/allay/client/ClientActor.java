@@ -224,6 +224,18 @@ public final class ClientActor implements Actor {
         return player().drop(fullStack);
     }
 
+    @Override
+    public boolean pressKey(String id, int ticks) {
+        ScreenApi.press(id, ticks);
+        return true;
+    }
+
+    @Override
+    public boolean personSteering() {
+        var o = mc().options;
+        return mc().screen == null && (o.keyUp.isDown() || o.keyDown.isDown() || o.keyLeft.isDown() || o.keyRight.isDown() || o.keyAttack.isDown());
+    }
+
     // ---- menus ----------------------------------------------------------------------------------------------
 
     @Override

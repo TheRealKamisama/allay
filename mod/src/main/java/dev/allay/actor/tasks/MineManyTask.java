@@ -178,6 +178,17 @@ public final class MineManyTask implements TaskRunner.Task {
     }
 
     @Override
+    public boolean interruptible() {
+        return true;
+    }
+
+    @Override
+    public void onPause() {
+        a.stopBreaking();
+        a.stopMoving();
+    }
+
+    @Override
     public void onStop() {
         if (current != null) current.onStop();
         a.stopMoving();

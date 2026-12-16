@@ -31,6 +31,11 @@ public final class PathFinder {
         this.level = level;
     }
 
+    /** The terrain predicates for many questions within one tick (block states are cached: do not keep it). */
+    public static PathFinder terrain(Level level) {
+        return new PathFinder(level);
+    }
+
     private static final class Node implements Comparable<Node> {
         final BlockPos pos;
         final double g;

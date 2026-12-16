@@ -89,6 +89,16 @@ public interface Actor {
 
     boolean dropSelected(boolean fullStack);
 
+    /** Holds a key binding (by id) for some ticks, for mods that shoot or cast with a key. False where there are no keys. */
+    default boolean pressKey(String id, int ticks) {
+        return false;
+    }
+
+    /** Whether a person is moving this player right now, so that nothing should take over by itself. */
+    default boolean personSteering() {
+        return false;
+    }
+
     // ---- menus ----------------------------------------------------------------------------------------------
 
     /** A click in the currently open menu (the player inventory when nothing else is open). */

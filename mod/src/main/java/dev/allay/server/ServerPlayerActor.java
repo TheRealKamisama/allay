@@ -32,6 +32,7 @@ public class ServerPlayerActor implements Actor {
 
     public ServerPlayerActor(ServerPlayer player) {
         this.player = player;
+        dev.allay.combat.Combat.of(this);
         tasks.setListener((type, data) -> {
             data.addProperty("actor", name());
             ServerBridge b = ServerBridge.get();

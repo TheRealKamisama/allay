@@ -174,6 +174,16 @@ public final class CollectTask implements TaskRunner.Task {
     }
 
     @Override
+    public boolean interruptible() {
+        return true;
+    }
+
+    @Override
+    public void onPause() {
+        a.stopMoving();
+    }
+
+    @Override
     public void onStop() {
         a.stopMoving();
     }

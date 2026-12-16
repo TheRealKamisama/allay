@@ -12,6 +12,7 @@ public final class Api {
         RegistryApi.register(r);
         RecipeApi.register(r);
         ActionApi.register(r);
+        dev.allay.combat.CombatApi.register(r);
         MenuApi.register(r);
         dev.allay.knowledge.KnowledgeApi.register(r);
         dev.allay.adapters.AdaptersApi.register(r);

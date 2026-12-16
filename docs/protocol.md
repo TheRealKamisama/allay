@@ -68,7 +68,8 @@ Requests/responses are plain JSON-RPC 2.0. Server → client notifications:
 ```
 
 Event types: `chat` (always tagged `untrusted: true`), `chat_to_bot`, `damage`, `death`, `menu_open`, `menu_close`,
-`task_done`, `task_failed`, `disconnect`. Events are also buffered server-side and retrievable with
+`task_done`, `task_failed`, `guard_done` (the report of a fight `combat.guard` fought by itself, with its `cause`), `disconnect`.
+`damage` names the `attacker` when there is one: an entity type, or `player <name>`. Events are also buffered server-side and retrievable with
 `events.poll`.
 
 Client `chat` events carry `text` (the whole line as shown), `body` (the message alone, when it differs), `from` (the
@@ -87,6 +88,10 @@ returned by the MCP server as an MCP image content block followed by the rest of
 
 Methods flagged `long` (e.g. `action.move_to`, `action.mine`) resolve when the action finishes. They accept
 `timeout_s`. `action.stop` cancels the actor's current task; the pending call then fails with `-32005`.
+
+`combat.fight` is different: after `report_after_s` it answers with an interim report (`outcome: "fighting"`) while the
+fight goes on. `combat.status` waits for more, `combat.adjust` changes the running fight, `action.stop` or any other
+action ends it.
 
 ## Errors
 

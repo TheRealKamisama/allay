@@ -193,6 +193,13 @@ public final class ScreenApi {
 
     private static final Map<KeyMapping, Press> HELD = new ConcurrentHashMap<>();
 
+    /** Presses a binding once and holds it for some ticks. */
+    static void press(String id, int ticks) {
+        KeyMapping k = findKey(id);
+        down(k, true);
+        HELD.put(k, new Press(ticks, 0, ticks));
+    }
+
     /**
      * Presses or releases a binding. A keyboard key goes through the game's key handler like a real key event, so mods
      * that listen to raw input see it too (SquatGrow's toggle does); mouse buttons and bindings with a modifier

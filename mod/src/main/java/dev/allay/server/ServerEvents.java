@@ -66,7 +66,8 @@ public final class ServerEvents {
         o.addProperty("health", dev.allay.api.Ser.round(bot.getHealth()));
         o.addProperty("max_health", dev.allay.api.Ser.round(bot.getMaxHealth()));
         o.addProperty("source", e.getSource().getMsgId());
-        if (e.getSource().getEntity() != null) o.addProperty("attacker", net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getSource().getEntity().getType()).toString());
+        if (e.getSource().getEntity() != null) o.addProperty("attacker", e.getSource().getEntity() instanceof net.minecraft.world.entity.player.Player pl ? "player " + pl.getGameProfile().getName()
+                : net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getSource().getEntity().getType()).toString());
         broadcast("bot_damage", o);
     }
 

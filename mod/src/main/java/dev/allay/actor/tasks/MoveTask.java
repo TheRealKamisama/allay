@@ -80,7 +80,7 @@ public final class MoveTask implements TaskRunner.Task {
     }
 
     /** For a target that moves (a mob in the air): walk as close as possible even when no spot is in range right now. */
-    MoveTask chase() {
+    public MoveTask chase() {
         goalRadius = 0;
         return this;
     }
@@ -411,6 +411,16 @@ public final class MoveTask implements TaskRunner.Task {
         o.addProperty("underwater", true);
         o.addProperty("air", p.getAirSupply() + "/" + p.getMaxAirSupply());
         o.addProperty("warning", "your head is under water: move to a spot above the surface before air runs out");
+    }
+
+    @Override
+    public boolean interruptible() {
+        return true;
+    }
+
+    @Override
+    public void onPause() {
+        a.stopMoving();
     }
 
     @Override

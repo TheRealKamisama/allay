@@ -25,7 +25,9 @@ public final class TaskRunner {
 
     /** Must be called on the owning game thread. */
     public CompletableFuture<Object> start(Task task, double timeoutSeconds) {
-        cancel("replaced by " + task.name());
+        cancelTask("replaced by " + task.name());
+        // Work that can be interrupted waits for the guard to finish; anything else takes over from it.
+        if (!task.interruptible()) endReflex();
         stopRequested = false;
         CompletableFuture<Object> f = new CompletableFuture<>();
         current = task;
@@ -88,8 +90,76 @@ public final class TaskRunner {
         return current;
     }
 
+    // ---- reflex ---------------------------------------------------------------------------------------------------
+
+    /** Acts on its own when something happens that cannot wait for the agent; see {@link #setReflex}. */
+    public interface Reflex {
+        /** Every tick, whatever runs. */
+        default void everyTick() {}
+
+        /**
+         * A task to run right now, or null. While it runs, {@code current} is paused; it is only offered tasks that are
+         * {@link Task#interruptible}.
+         */
+        @Nullable
+        Task engage(@Nullable Task current);
+    }
+
+    private @Nullable Reflex reflex;
+    private @Nullable Task reflexTask;
+    private int reflexTicks;
+
+    public void setReflex(@Nullable Reflex r) {
+        reflex = r;
+    }
+
+    public boolean hasReflex() {
+        return reflex != null;
+    }
+
+    public @Nullable Task reflexTask() {
+        return reflexTask;
+    }
+
+    /** Whether anything moves the actor right now: the agent's task or a reflex. */
+    public boolean busy() {
+        return current != null || reflexTask != null;
+    }
+
+    /** One tick of the reflex. True while it has the actor, so that the agent's task waits. */
+    private boolean tickReflex() {
+        Reflex r = reflex;
+        if (r == null || player.get() == null) return false;
+        try {
+            r.everyTick();
+            if (reflexTask == null) {
+                if (current != null && !current.interruptible()) return false;
+                reflexTask = r.engage(current);
+                if (reflexTask == null) return false;
+                reflexTicks = 0;
+                if (current != null) current.onPause();
+            }
+            Object result = reflexTask.tick(++reflexTicks);
+            if (result == null) return true;
+            endReflex();
+            var l = listener;
+            if (l != null && result instanceof com.google.gson.JsonObject o) l.accept("guard_done", o.deepCopy());
+        } catch (Exception e) {
+            org.slf4j.LoggerFactory.getLogger("allaymcp/actor").warn("the guard failed", e);
+            endReflex();
+        }
+        return true;
+    }
+
+    private void endReflex() {
+        Task t = reflexTask;
+        reflexTask = null;
+        if (t != null) t.onStop();
+    }
+
     /** Called once per tick by the owning side. */
     public void tick() {
+        if (tickReflex()) return;
         Task t = current;
         CompletableFuture<Object> f = future;
         if (t == null || f == null) return;
@@ -107,8 +177,10 @@ public final class TaskRunner {
             return;
         }
         try {
-            deadGuard(t);
-            lowAirGuard(t);
+            if (!t.guardsItself()) {
+                deadGuard(t);
+                lowAirGuard(t);
+            }
             Object result = t.tick(ticks);
             if (result != null) {
                 finish(null);
@@ -130,6 +202,12 @@ public final class TaskRunner {
 
     /** Stops the running task; its pending call fails with CANCELLED. */
     public boolean cancel(String why) {
+        boolean reflexing = reflexTask != null;
+        endReflex();
+        return cancelTask(why) || reflexing;
+    }
+
+    private boolean cancelTask(String why) {
         Task t = current;
         if (t == null) return false;
         finish(new RpcException(RpcException.CANCELLED, t.name() + " cancelled: " + why));
@@ -153,6 +231,19 @@ public final class TaskRunner {
 
         /** Release held keys / stop movement. Called exactly once, whatever the outcome. */
         default void onStop() {}
+
+        /** Whether the guard may pause this task to defend the actor: {@link #tick} is then not called for a while. */
+        default boolean interruptible() {
+            return false;
+        }
+
+        /** The guard takes over: let go of keys and whatever else would go on by itself. */
+        default void onPause() {}
+
+        /** Whether it deals with running out of air and dying itself instead of being stopped. */
+        default boolean guardsItself() {
+            return false;
+        }
 
         /** Human-readable progress for timeout messages. */
         default String progress() {

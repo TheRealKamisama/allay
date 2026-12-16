@@ -100,6 +100,12 @@ final class ClientEvents {
             o.addProperty("health", Ser.round(h));
             o.addProperty("max_health", Ser.round(p.getMaxHealth()));
             if (p.getLastDamageSource() != null) o.addProperty("source", p.getLastDamageSource().getMsgId());
+            var by = p.getLastDamageSource() == null ? null : p.getLastDamageSource().getEntity();
+            if (by != null && by != p) {
+                o.addProperty("attacker", by instanceof net.minecraft.world.entity.player.Player pl ? "player " + pl.getGameProfile().getName()
+                        : net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(by.getType()).toString());
+                o.addProperty("attacker_eid", by.getId());
+            }
             bridge.broadcast("damage", o);
         }
         // Low air: one event when it drops below a third, so an agent busy elsewhere surfaces before drowning.
