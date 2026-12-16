@@ -60,6 +60,7 @@ pack's quests.
 Combat bench (not a test): `./gradlew runGameTestServer -PcombatBench=all` fights 12 scenarios with `combat.fight` and with a
 baseline that repeats `action.attack`, and logs `BENCH` lines (win rate, seconds, health left; reports in `run/combat-bench.json`).
 `-PcombatBench=boss_300hp_diamond_bow.engine` picks by name, `-PcombatRounds=10`, `-PcombatTactic='{"shield": false}'` tries a tactic.
+`-PcombatBench=modded -PcombatMob=<id> -PcombatGear=<id>,<id>` fights any one mob (other mods' jars go in `run/mods`).
 Fights vary a lot: compare at least 10 rounds before believing a difference. Run it after changing `FightTask` or `Steering`.
 
 Wiring into Claude Code:

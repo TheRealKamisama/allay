@@ -44,6 +44,8 @@ neoForge {
             if (project.hasProperty('combatBench')) {
                 systemProperty 'allay.combatBench', project.property('combatBench')
                 systemProperty 'allay.combatTactic', project.findProperty('combatTactic') ?: '{}'
+                systemProperty 'allay.combatMob', project.findProperty('combatMob') ?: ''
+                systemProperty 'allay.combatGear', project.findProperty('combatGear') ?: ''
                 systemProperty 'allay.combatRounds', project.findProperty('combatRounds') ?: '6'
             }
         }

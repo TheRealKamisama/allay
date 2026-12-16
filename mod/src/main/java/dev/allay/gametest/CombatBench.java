@@ -23,6 +23,8 @@ import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestGenerator;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.TestFunction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -91,6 +93,26 @@ public final class CombatBench {
                 return List.of(rival.player());
             }));
 
+    /**
+     * A fight against another mod's mob, with its jars in run/mods: {@code -PcombatBench=modded -PcombatMob=somemod:boss
+     * -PcombatGear=somemod:sword,somemod:staff}, on top of the diamond kit with a bow.
+     */
+    private static List<Scenario> modded() {
+        String mob = System.getProperty("allay.combatMob", "");
+        if (mob.isEmpty()) return List.of();
+        return List.of(new Scenario("modded", p -> {
+            for (String id : System.getProperty("allay.combatGear", "").split(",")) {
+                if (!id.isBlank()) Arena.give(p, BuiltInRegistries.ITEM.get(ResourceLocation.parse(id.trim())), 1);
+            }
+            diamondKit(p);
+            Arena.give(p, Items.BOW, 1, Items.ARROW, 64, Items.ARROW, 64);
+        }, (a, t) -> {
+            @SuppressWarnings("unchecked")
+            EntityType<? extends Mob> type = (EntityType<? extends Mob>) BuiltInRegistries.ENTITY_TYPE.get(ResourceLocation.parse(mob));
+            return a.ring(type, 1, 11, t);
+        }));
+    }
+
     private static void boost(Mob m, double health, double damage, double speed) {
         m.getAttribute(Attributes.MAX_HEALTH).setBaseValue(health);
         m.setHealth((float) health);
@@ -125,7 +147,9 @@ public final class CombatBench {
         String only = System.getProperty("allay.combatBench");
         if (only == null) return out;
         int rounds = Integer.getInteger("allay.combatRounds", 6);
-        for (Scenario s : SCENARIOS) {
+        List<Scenario> all = new ArrayList<>(SCENARIOS);
+        all.addAll(modded());
+        for (Scenario s : all) {
             for (boolean engine : new boolean[] {false, true}) {
                 String id = s.name + (engine ? ".engine" : ".baseline");
                 if (!only.equals("all") && !id.contains(only)) continue;
