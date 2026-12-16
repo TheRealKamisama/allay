@@ -57,6 +57,11 @@ dev-only content there: FTB Stuff's `dev_test_*` recipes replaced the pack's ham
 script that removes them (`event.remove({ id: /dev_test/ })`) and suspect the dev launch when the game disagrees with the
 pack's quests.
 
+Combat bench (not a test): `./gradlew runGameTestServer -PcombatBench=all` fights 12 scenarios with `combat.fight` and with a
+baseline that repeats `action.attack`, and logs `BENCH` lines (win rate, seconds, health left; reports in `run/combat-bench.json`).
+`-PcombatBench=boss_300hp_diamond_bow.engine` picks by name, `-PcombatRounds=10`, `-PcombatTactic='{"shield": false}'` tries a tactic.
+Fights vary a lot: compare at least 10 rounds before believing a difference. Run it after changing `FightTask` or `Steering`.
+
 Wiring into Claude Code:
 `claude mcp add allay -e ALLAY_TOKEN_FILE=<gamedir>/config/allaymcp/client-token.txt -- node <repo>/mcp/dist/index.js`
 
@@ -78,6 +83,9 @@ dev.allay
 ├─ actor/                      Actor interface (client LocalPlayer via packets, server ServerPlayer via
 │                              game mode), PathFinder (A*), Inv helpers, tasks/ (move, mine, mine_many,
 │                              place, pillar, dig_down, fly, use_block, use_item, attack, collect, craft)
+├─ combat/                     combat.*: FightTask (the tick-level engine), Tactic/When (tactics as JSON), CombatData (presets per mob and
+│                              weapon profiles: resources/allay_combat + config/allaymcp/combat), Weapons, Ballistics, Threats,
+│                              Steering, Supplies, Aggressors (players who attacked), Combat (the guard, a TaskRunner.Reflex)
 ├─ api/                        method groups registered into RpcRegistry: common (player, world, registry,
 │                              recipes, action, menu) and server-only (bot, inspect = capabilities/NBT, admin)
 ├─ client/                     client-only: ClientBridge, ClientActor (+AgentInput), TextCapture and
@@ -153,6 +161,13 @@ dev.allay
   a block the client still sees as air (`no_block`): Mekanism disconnects a client that gets a menu before its block.
 * Pickup is judged by boxes, as the game does it (`MoveTask.inPickupRange`), never by block cells: a drop at the far edge of
   the next cell is out of range. Give up on a drop after one walk, or the task spins until its timeout.
+* `combat.fight` (`FightTask`) decides every tick; the agent only sets the tactic (defaults < mob preset < agent's keys < active phases).
+  It never runs code from a tactic. Interim reports keep the call short while the fight goes on. Strong single mobs are fought
+  around their own rhythm (`canParry`): the shield takes the blow, seen as the arm's swing, and the second after it is for two hits.
+* Players are targets when named (`eids`, `names`, `types: ["player"]`) or after they attacked; there is deliberately no config gate. Only
+  the guard holds back: a first light hit gets the shield, and trusted players are never hit back.
+* The guard is a `TaskRunner.Reflex`: it pauses a task that is `interruptible()` (after `onPause()`, which must let go of keys), and the
+  task's own timeout waits. Fights end in safety checks of their own (`guardsItself`). Report: event `guard_done`.
 * `BlockUse` tells from overridden hooks whether a block reacts to a click or an item takes it first; use it instead of
   matching ids. A bucket does nothing through `useItemOn`: `UseBlockTask` falls through to `useItem` like the game does, and
   checks the line of sight first.
