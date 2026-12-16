@@ -51,7 +51,9 @@ public final class MenuApi {
         r.register(RpcMethod.<Ctx>builder("menu.transfer")
                 .scope(Scope.ACT)
                 .desc("Move items between menu slots. Without 'to': shift-click (into the machine, or back to the inventory). "
-                        + "With 'to': move the whole stack, or exactly 'count' items, onto that slot.")
+                        + "With 'to': move the whole stack, or exactly 'count' items, onto that slot; says how many 'moved'. Fails when the "
+                        + "slot does not take the item (slot_refused, or not_moved when only the server knew), is full (slot_full) "
+                        + "or holds something else (slot_occupied).")
                 .params(Schema.object()
                         .req("from", Schema.integer(), "Source slot")
                         .opt("to", Schema.integer(), "Destination slot")
@@ -157,21 +159,68 @@ public final class MenuApi {
         if (!menu.getCarried().isEmpty()) throw RpcException.failed("cursor_busy", "the cursor holds an item; put it somewhere first (menu_click)");
         if (!c.p().has("to")) {
             // Shift-click: some menus move only on the server, so report once its answer has arrived.
-            return ActionApi.start(c, new MenuSettleTask(a, "menu_transfer", () -> a.clickSlot(from, 0, ClickType.QUICK_MOVE),
-                    () -> MenuInfo.describe(p, false)), 10);
+            ItemStack item = menu.getSlot(from).getItem().copy();
+            return ActionApi.start(c, new MenuSettleTask(a, "menu_transfer", () -> a.clickSlot(from, 0, ClickType.QUICK_MOVE), () -> {
+                JsonObject o = MenuInfo.describe(p, false);
+                int moved = item.getCount() - (p.containerMenu == menu ? matching(menu.getSlot(from).getItem(), item) : 0);
+                o.addProperty("moved", Math.max(0, moved));
+                if (moved <= 0) o.addProperty("note", "nothing moved: the other side is full or does not take " + Ser.id(item));
+                return o;
+            }), 15);
         } else {
-            int to = c.p().integer("to");
-            if (to < 0 || to >= menu.slots.size()) throw RpcException.invalidParams("bad 'to' slot");
-            int count = c.p().integer("count", 64, 1, 64);
-            a.clickSlot(from, 0, ClickType.PICKUP);
-            if (count >= menu.getCarried().getCount()) {
-                a.clickSlot(to, 0, ClickType.PICKUP);
-            } else {
-                for (int i = 0; i < count; i++) a.clickSlot(to, 1, ClickType.PICKUP);
-            }
-            if (!menu.getCarried().isEmpty()) a.clickSlot(from, 0, ClickType.PICKUP);
+            return transferTo(c, a, p, menu, from, c.p().integer("to"), c.p().integer("count", 64, 1, 64));
         }
-        return MenuInfo.describe(p, false);
+    }
+
+    private static Object transferTo(Ctx c, Actor a, Player p, AbstractContainerMenu menu, int from, int to, int count) {
+        if (to < 0 || to >= menu.slots.size()) throw RpcException.invalidParams("bad 'to' slot");
+        if (to == from) throw RpcException.invalidParams("'from' and 'to' are the same slot");
+        var src = menu.getSlot(from);
+        var dst = menu.getSlot(to);
+        ItemStack item = src.getItem().copy(), there = dst.getItem().copy();
+        JsonObject d = Json.obj("slot", to, "item", Ser.id(item));
+        if (!dst.mayPlace(item)) {
+            throw RpcException.failed("slot_refused", "slot " + to + " does not accept " + Ser.id(item)
+                    + "; menu_transfer without 'to' lets the menu pick the slot", d);
+        }
+        boolean same = ItemStack.isSameItemSameComponents(there, item);
+        if (same && there.getCount() >= dst.getMaxStackSize(item)) {
+            throw RpcException.failed("slot_full", "slot " + to + " is full (" + there.getCount() + " " + Ser.id(there) + ")", d);
+        }
+        if (!there.isEmpty() && !same && count < item.getCount()) {
+            d.addProperty("holds", Ser.id(there));
+            throw RpcException.failed("slot_occupied", "slot " + to + " holds " + Ser.id(there) + ": empty it first, or move the whole "
+                    + "stack to swap the two", d);
+        }
+        int had = item.getCount();
+        // Putting a rest back is a click on the source: not on an output slot, where a click takes the next result.
+        boolean returns = src.mayPlace(item);
+        Runnable clicks = () -> {
+            a.clickSlot(from, 0, ClickType.PICKUP);
+            if (count >= menu.getCarried().getCount()) a.clickSlot(to, 0, ClickType.PICKUP);
+            else for (int i = 0; i < count; i++) a.clickSlot(to, 1, ClickType.PICKUP);
+            // On a client an empty cursor is a guess: when the server refuses the placement it still holds the stack there,
+            // and this click puts it back. When it accepted, the click on the now empty slot does nothing.
+            if (!menu.getCarried().isEmpty() || (a.isClientSide() && returns)) a.clickSlot(from, 0, ClickType.PICKUP);
+        };
+        return ActionApi.start(c, new MenuSettleTask(a, "menu_transfer", clicks, () -> {
+            if (p.containerMenu != menu) throw RpcException.failed("menu_closed", "the menu closed during the transfer");
+            int left = matching(src.getItem(), item) + matching(menu.getCarried(), item);
+            int moved = had - left, gained = matching(dst.getItem(), item) - matching(there, item);
+            if (moved <= 0) {
+                throw RpcException.failed("not_moved", "the server refused it: slot " + to + " did not take any " + Ser.id(item)
+                        + ", which is back where it was; menu_transfer without 'to' lets the menu pick the slot", d);
+            }
+            JsonObject o = MenuInfo.describe(p, false);
+            o.addProperty("moved", moved);
+            if (gained <= 0) o.addProperty("note", "slot " + to + " does not show the items: the machine may have used them already");
+            else if (moved < Math.min(count, had)) o.addProperty("note", "slot " + to + " took only " + moved);
+            return o;
+        }), 15);
+    }
+
+    private static int matching(ItemStack st, ItemStack like) {
+        return ItemStack.isSameItemSameComponents(st, like) ? st.getCount() : 0;
     }
 
     static Object store(Ctx c) {

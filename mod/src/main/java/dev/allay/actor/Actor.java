@@ -109,6 +109,25 @@ public interface Actor {
         return null;
     }
 
+    /**
+     * Ticks until the server's answer to something sent now can be here. 0 where actions run on the server itself; on a
+     * client, what its menus show right after a click is only a prediction until then.
+     */
+    default int serverAnswerTicks() {
+        return 0;
+    }
+
+    /** Lets go of the ground and flies (only where the game already allows it), or stops flying. False if not allowed. */
+    default boolean setFlying(boolean flying) {
+        Player p = player();
+        if (flying && !p.mayFly()) return false;
+        if (p.getAbilities().flying != flying) {
+            p.getAbilities().flying = flying;
+            p.onUpdateAbilities();
+        }
+        return true;
+    }
+
     // ---- chat -----------------------------------------------------------------------------------------------
 
     void chat(String text);

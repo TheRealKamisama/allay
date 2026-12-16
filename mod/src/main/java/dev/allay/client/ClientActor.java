@@ -252,6 +252,14 @@ public final class ClientActor implements Actor {
     }
 
     @Override
+    public int serverAnswerTicks() {
+        // The tab list's latency: the server's average over its keep-alives, so a fresh spike is not in it yet.
+        var conn = mc().getConnection();
+        var info = conn == null ? null : conn.getPlayerInfo(player().getUUID());
+        return info == null ? 0 : net.minecraft.util.Mth.clamp((int) Math.ceil(info.getLatency() / 50.0), 0, 60);
+    }
+
+    @Override
     public @org.jetbrains.annotations.Nullable String openScreen() {
         var screen = net.minecraft.client.Minecraft.getInstance().screen;
         if (screen == null) return null;
