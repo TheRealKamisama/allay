@@ -82,6 +82,7 @@ public final class FightTask implements TaskRunner.Task {
         int swingTime;
         /** When it last struck, hit or miss: the arm's swing is shown to every client. */
         int struck = -100;
+        int swingsAtMe;
 
         Track(String type) {
             this.type = type;
@@ -98,6 +99,7 @@ public final class FightTask implements TaskRunner.Task {
     private final Actor a;
     private final Order order;
     private final Vec3 anchor;
+    private Player body;
     private JsonObject overrides;
 
     private int tick;
@@ -129,10 +131,13 @@ public final class FightTask implements TaskRunner.Task {
     private int lastShot = -100;
     private int lastRangedUse = -100;
     private int lastHeal = -100;
-    private int lastEquip = -100;
+    private net.minecraft.world.item.Item meal = net.minecraft.world.item.Items.AIR;
+    private int mealCount;
     private boolean shooting;
     private final Map<Integer, Integer> abilityUsed = new HashMap<>();
     /** Weapons that did nothing to the current kind of target, as "weapon>type". */
+    private static final Map<String, Double> REACH = new java.util.concurrent.ConcurrentHashMap<>();
+    private float worstHit;
     private final Set<String> useless = new HashSet<>();
     private int inVain;
 
@@ -168,7 +173,8 @@ public final class FightTask implements TaskRunner.Task {
         if (!a.canMove()) throw RpcException.unavailable("this actor cannot be moved from here, so it cannot fight; use the client bridge or a bot");
         this.a = a;
         this.order = order;
-        this.anchor = a.player().position();
+        this.body = a.player();
+        this.anchor = body.position();
         this.overrides = order.tactic;
         this.tactic = Tactic.parse(overrides);
         if (tactic.weapon() != null) need(tactic.weapon());
@@ -246,6 +252,11 @@ public final class FightTask implements TaskRunner.Task {
             sense(p);
             return end("died");
         }
+        // With doImmediateRespawn a new body is there before a tick saw the old one dead. A change of dimension replaces it too.
+        if (p != body) {
+            if (body.isDeadOrDying()) return end("died");
+            body = p;
+        }
         sense(p);
         for (Iterator<Waiter> it = waiters.iterator(); it.hasNext(); ) {
             Waiter w = it.next();
@@ -292,7 +303,7 @@ public final class FightTask implements TaskRunner.Task {
         }
 
         if (using == Using.EAT) {
-            if (p.isUsingItem()) {
+            if (eating(p)) {
                 backOff(p, 0.4);
                 return null;
             }
@@ -338,7 +349,11 @@ public final class FightTask implements TaskRunner.Task {
             t.path.addLast(e.position());
             if (t.path.size() > 6) t.path.removeFirst();
             if (e instanceof LivingEntity le) {
-                if (le.swinging && (!t.swinging || le.swingTime < t.swingTime)) t.struck = tick;
+                if (le.swinging && (!t.swinging || le.swingTime < t.swingTime)) {
+                    t.struck = tick;
+                    // Blows that the shield takes do no damage, but they are attacks all the same.
+                    if (le.distanceTo(p) < 4.5 && le.getViewVector(1).dot(p.getEyePosition().subtract(le.getEyePosition()).normalize()) > 0.9) t.swingsAtMe++;
+                }
                 t.swinging = le.swinging;
                 t.swingTime = le.swingTime;
                 float h = le.getHealth();
@@ -409,6 +424,9 @@ public final class FightTask implements TaskRunner.Task {
         Entity by = src == null ? null : src.getEntity();
         String from = src == null ? "unknown" : by == null ? src.getMsgId() : by instanceof Player pl ? "player " + pl.getGameProfile().getName()
                 : Threats.type(by) + " (" + src.getMsgId() + ")";
+        worstHit = Math.max(worstHit, amount);
+        // Modded mobs reach much further than their size tells: remember from where each kind lands a blow.
+        if (by instanceof Mob && src.getDirectEntity() == by && horizontal(p, by) < 7) REACH.merge(Threats.type(by), horizontal(p, by) + 0.2, Math::max);
         double[] sum = takenFrom.computeIfAbsent(from, k -> new double[2]);
         sum[0] += amount;
         sum[1]++;
@@ -462,7 +480,7 @@ public final class FightTask implements TaskRunner.Task {
         if (tactic.style() == Tactic.Style.DEFEND) return true;
         if (!(target instanceof Player other)) return false;
         if (other.isCreative()) return true;
-        return !chosen(other) && (order.players.equals("defend") || (order.byGuard && !Aggressors.inEarnest(p, other)));
+        return !chosen(other) && (order.players.equals("defend") || (order.byGuard && !Aggressors.inEarnest(p, other) && track(other).swingsAtMe < 3));
     }
 
     static boolean typeMatches(List<String> specs, Entity e) {
@@ -689,17 +707,23 @@ public final class FightTask implements TaskRunner.Task {
     /** Eats or drinks when hurt and there is a moment for it. */
     private boolean heal(Player p) {
         float h = p.getHealth() / p.getMaxHealth();
-        if (tick - lastHeal < 60 || h >= tactic.healBelow() || using == Using.DRAW) return false;
+        boolean urgent = urgent(p);
+        if (tick - lastHeal < 60 || h >= tactic.healBelow() && !urgent || using == Using.DRAW) return false;
         int slot = Supplies.quickHeal(p);
         if (slot < 0 && p.getFoodData().getFoodLevel() < 18 && nearestMelee(p) > 8) slot = Supplies.food(p);
         if (slot < 0) return false;
-        if (nearestMelee(p) < 4 && h > tactic.retreatBelow() + 0.1) {
+        if (!urgent && nearestMelee(p) < 4 && h > tactic.retreatBelow() + 0.1) {
             // Make room first; give up on that when it does not work out.
             if (tick - lastHit < 60 && nearestMelee(p) < 2.5) return false;
             backOff(p, 1);
             return true;
         }
         return consume(p, slot);
+    }
+
+    /** Whether another hit or two like the worst one so far would be the end. What hits hard leaves no time to make room first. */
+    private boolean urgent(Player p) {
+        return worstHit >= 3 && p.getHealth() + p.getAbsorptionAmount() <= worstHit * 2;
     }
 
     private boolean consume(Player p, int slot) {
@@ -710,7 +734,18 @@ public final class FightTask implements TaskRunner.Task {
         healed++;
         used.add(id);
         begin(Using.EAT);
+        meal = p.getUseItem().getItem();
+        mealCount = p.getUseItem().getCount();
         return true;
+    }
+
+    /**
+     * Whether the meal goes on. On a client the use key is still down when it is finished, and the game at once goes on with the
+     * next piece or raises the shield: being busy with an item is not enough.
+     */
+    private boolean eating(Player p) {
+        ItemStack s = p.getUseItem();
+        return p.isUsingItem() && p.getUsedItemHand() == InteractionHand.MAIN_HAND && s.is(meal) && s.getCount() >= mealCount;
     }
 
     private boolean abilities(Player p) {
@@ -1005,7 +1040,7 @@ public final class FightTask implements TaskRunner.Task {
     /** Distance between the feet from which a mob's or player's blow lands. */
     private static double reachOf(Player p, Entity e) {
         double boxes = (e.getBbWidth() + p.getBbWidth()) / 2;
-        return e instanceof Player other ? boxes + other.entityInteractionRange() : boxes + 0.83;
+        return e instanceof Player other ? boxes + other.entityInteractionRange() : Math.max(boxes + 0.83, REACH.getOrDefault(Threats.type(e), 0.0));
     }
 
     private static boolean headroom(Player p) {
@@ -1255,7 +1290,7 @@ public final class FightTask implements TaskRunner.Task {
         double h = p.getHealth() / p.getMaxHealth(), nearest = 99;
         for (Entity e : threats) if (Threats.engaged(p, e) || e.distanceTo(p) < 6 || Threats.sees(p, e)) nearest = Math.min(nearest, e.distanceTo(p));
         if (h < 0.3 && tick % 10 == 0 && using == Using.NOTHING) Supplies.totem(a);
-        if (using == Using.EAT && p.isUsingItem()) {
+        if (using == Using.EAT && eating(p)) {
             if (nearest < order.fleeDistance && !threats.isEmpty()) backOff(p, 1);
             else a.stopMoving();
             return null;
@@ -1265,7 +1300,7 @@ public final class FightTask implements TaskRunner.Task {
         boolean safe = nearest >= order.fleeDistance;
         double enough = order.flee ? 0.9 : Math.max(tactic.healBelow(), Math.min(0.9, tactic.retreatBelow() + 0.35));
         if (h < enough && tick - lastHeal > 40) {
-            int slot = nearest > 5 || h < 0.2 && nearest > 2.5 ? Supplies.quickHeal(p) : -1;
+            int slot = nearest > 5 || urgent(p) || h < 0.2 && nearest > 2.5 ? Supplies.quickHeal(p) : -1;
             if (slot < 0 && nearest > 10 && p.getFoodData().needsFood()) slot = Supplies.food(p);
             if (slot >= 0 && consume(p, slot)) return null;
         }

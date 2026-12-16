@@ -165,6 +165,10 @@ dev.allay
 * `combat.fight` (`FightTask`) decides every tick; the agent only sets the tactic (defaults < mob preset < agent's keys < active phases).
   It never runs code from a tactic. Interim reports keep the call short while the fight goes on. Strong single mobs are fought
   around their own rhythm (`canParry`): the shield takes the blow, seen as the arm's swing, and the second after it is for two hits.
+  Reach is learned per mob type from the blows that land (`REACH`): modded bosses hit from 4 blocks. Healing is judged by the worst
+  hit so far (`urgent`), not only by `heal_below`.
+* On a client the use key stays down when a meal ends, and the game at once eats on or raises the shield: check what is being used
+  (`eating`), not only `isUsingItem()`. With `doImmediateRespawn` a new `LocalPlayer` is there before a tick sees the old one dead.
 * Players are targets when named (`eids`, `names`, `types: ["player"]`) or after they attacked; there is deliberately no config gate. Only
   the guard holds back: a first light hit gets the shield, and trusted players are never hit back.
 * The guard is a `TaskRunner.Reflex`: it pauses a task that is `interruptible()` (after `onPause()`, which must let go of keys), and the
