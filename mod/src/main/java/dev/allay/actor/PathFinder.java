@@ -115,7 +115,7 @@ public final class PathFinder {
             if (n != best.get(n.pos.asLong())) continue; // stale entry
             expanded++;
             if (expanded == CHECK_GOAL_AFTER && goals != null && closedOff(goals, best)) {
-                return new Result(closest == s ? List.of() : reconstruct(closest), false, expanded, "no_path");
+                return new Result(closest == s ? List.of() : reconstruct(closest), false, expanded, "closed_off");
             }
             if (goal.test(n.pos)) return new Result(reconstruct(n), true, expanded, null);
             if (n.h < closest.h) closest = n;

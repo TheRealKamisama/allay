@@ -76,6 +76,14 @@ public final class TaskRunner {
                 + "above the surface (action_move_to), then retry from there; progress: " + t.progress(), data);
     }
 
+    /** A dead player can do nothing until it respawns; without this, tasks fail with whatever puzzles them first. */
+    private void deadGuard(Task t) {
+        var p = player.get();
+        if (p == null || !p.isDeadOrDying()) return;
+        throw RpcException.failed("dead", "you are dead, so " + t.name() + " cannot run: respawn first (on a client, screen_get shows the "
+                + "Respawn button; a bot respawns by itself after a second)");
+    }
+
     public @Nullable Task current() {
         return current;
     }
@@ -99,6 +107,7 @@ public final class TaskRunner {
             return;
         }
         try {
+            deadGuard(t);
             lowAirGuard(t);
             Object result = t.tick(ticks);
             if (result != null) {

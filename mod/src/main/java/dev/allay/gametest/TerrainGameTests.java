@@ -381,6 +381,54 @@ public final class TerrainGameTests {
         finish(s, h, name);
     }
 
+    /** A dead bot says so, instead of whatever its task stumbles over first. */
+    @GameTest(template = "floor_8", timeoutTicks = 400, batch = "flight")
+    public static void deadPlayersSayTheyAreDead(GameTestHelper h) {
+        String name = "AllayGhost";
+        Script s = spawn(h, name, new BlockPos(2, 2, 2), "survival")
+                .run("die", () -> bot(h, name).kill())
+                .call("action.move_to", at(h.absolutePos(new BlockPos(6, 2, 6)), name), r -> failure(r, "dead"));
+        finish(s, h, name);
+    }
+
+    /**
+     * On a client a menu first shows a guess. This one is wrong, and the correction arrives 8 ticks later: the report must
+     * come after it.
+     */
+    @GameTest(template = "floor_8", timeoutTicks = 400, batch = "flight")
+    public static void menuReportWaitsForTheServersCorrection(GameTestHelper h) {
+        String name = "AllayLag";
+        dev.allay.actor.tasks.MenuSettleTask[] task = {null};
+        int[] tick = {0};
+        Script s = spawn(h, name, new BlockPos(2, 2, 2), "survival", of(Items.COAL, 28));
+        s.run("a click that the server takes back", () -> {
+            ServerPlayer p = bot(h, name);
+            var lagging = new dev.allay.server.ServerPlayerActor(p) {
+                @Override
+                public boolean isClientSide() {
+                    return true;
+                }
+
+                @Override
+                public int serverAnswerTicks() {
+                    return 4;
+                }
+            };
+            task[0] = new dev.allay.actor.tasks.MenuSettleTask(lagging, "menu_transfer", () -> p.getInventory().getItem(0).shrink(3),
+                    () -> Json.obj("coal", p.getInventory().countItem(Items.COAL)));
+            while (tick[0] < 200) {
+                if (++tick[0] == 9) p.getInventory().setItem(0, of(Items.COAL, 28));
+                if (task[0].tick(tick[0]) instanceof JsonObject o) {
+                    check(o.get("coal").getAsInt() == 28, "reported the guess at tick " + tick[0] + ": " + o);
+                    check(tick[0] < 40, "and not much later: " + tick[0]);
+                    return;
+                }
+            }
+            check(false, "never reported");
+        });
+        finish(s, h, name);
+    }
+
     @GameTest(template = "floor_8", timeoutTicks = 400, batch = "flight")
     public static void survivalPlayerCannotFly(GameTestHelper h) {
         String name = "AllayWalker";

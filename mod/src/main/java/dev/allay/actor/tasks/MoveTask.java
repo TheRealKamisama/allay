@@ -250,7 +250,7 @@ public final class MoveTask implements TaskRunner.Task {
             a.stopMoving();
             throw nowhereToStand();
         }
-        if (r.path().isEmpty() && !r.complete()) {
+        if (r.path().isEmpty() && !r.complete() && !"closed_off".equals(r.failure())) {
             JsonObject data = new JsonObject();
             data.addProperty("reason", r.failure());
             data.addProperty("nodes_searched", r.expanded());
@@ -260,6 +260,19 @@ public final class MoveTask implements TaskRunner.Task {
             throw new RpcException(RpcException.ACTION_FAILED, "no path to " + target.toShortString()
                     + " (" + r.failure() + "); " + (flying ? "you are flying and this walks: use action_fly_to"
                     : "the area may be blocked, unloaded or need mining/bridging"), data);
+        }
+        if ("closed_off".equals(r.failure())) {
+            // Certain, so do not walk there to find out.
+            a.stopMoving();
+            BlockPos end = r.path().isEmpty() ? feetNode() : r.path().get(r.path().size() - 1);
+            JsonObject data = new JsonObject();
+            data.addProperty("reason", "unreachable");
+            data.addProperty("closed_off", true);
+            data.addProperty("nodes_searched", r.expanded());
+            data.add("closest_pos", Ser.pos(end));
+            underwaterWarning(p, data);
+            throw new RpcException(RpcException.ACTION_FAILED, "every way to " + target.toShortString() + " is closed off (walls, or a step too high); "
+                    + "the closest walkable spot is " + end.toShortString() + ": mine a way in or build up from there", data);
         }
         if (!r.complete()) {
             // Partial path: only keep going while each new plan ends meaningfully closer to the target.
