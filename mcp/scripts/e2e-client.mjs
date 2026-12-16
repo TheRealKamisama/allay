@@ -73,7 +73,12 @@ await call('chat_command', { command: 'give @s minecraft:furnace 1' });
 await call('craft_plan', { item: 'minecraft:crafting_table' });
 await call('menu_craft', { item: 'minecraft:oak_planks', times: 2 });
 const p = me.block_pos;
-const spot = { x: p.x + 2, y: p.y, z: p.z };
+// A spot beside us with ground under it: worlds are random, and the spawn can be on a slope.
+let spot = { x: p.x + 2, y: p.y, z: p.z };
+for (const [dx, dz] of [[2, 0], [-2, 0], [0, 2], [0, -2], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+  const below = await call('world_block', { pos: { x: p.x + dx, y: p.y - 1, z: p.z + dz } }, { quiet: true });
+  if (below.solid) { spot = { x: p.x + dx, y: p.y, z: p.z + dz }; break; }
+}
 const before = await call('world_inspect', { pos: spot }, { quiet: true });
 if (before.block?.id !== 'minecraft:air') await call('action_mine', { pos: spot });
 await call('action_place', { pos: spot, item: 'minecraft:furnace' });

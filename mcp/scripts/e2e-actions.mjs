@@ -18,7 +18,7 @@ await client.connect(
 );
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const only = process.argv[2];
-let failures = 0;
+let failures = 0, checks = 0;
 
 /** Calls a tool. Returns {ok, data, text, ms}: data is the result, or an error's data. */
 async function call(name, args = {}) {
@@ -31,6 +31,7 @@ async function call(name, args = {}) {
   return { ok: !res.isError, data, text, ms: Date.now() - t0 };
 }
 function check(what, cond, r) {
+  checks++;
   if (!cond) failures++;
   console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}${r ? ` (${r.ms} ms)` : ''}${cond ? '' : `\n     ${r?.text?.slice(0, 900)}`}`);
 }
@@ -39,7 +40,16 @@ const X = 1000, Y = 200, Z = 1000;
 const at = (x, y, z) => ({ x: X + x, y: Y + y, z: Z + z });
 const abs = (x, y, z) => `${X + x} ${Y + y} ${Z + z}`;
 const fill = (a, b, block) => cmd(`fill ${abs(...a)} ${abs(...b)} ${block}`);
-const tp = async (x, y, z) => { await cmd(`tp @s ${X + x} ${Y + y} ${Z + z}`); await sleep(500); };
+/** Teleports, and waits until it happened: a big pack's server can be many seconds behind right after loading. */
+const tp = async (x, y, z) => {
+  await cmd(`tp @s ${X + x} ${Y + y} ${Z + z}`);
+  for (let i = 0; i < 240; i++) {
+    const p = (await call('player_state')).data.pos;
+    if (p && Math.hypot(p.x - X - x, p.z - Z - z) < 0.5) break;
+    await sleep(250);
+  }
+  await sleep(500);
+};
 
 /** A fresh stone floor at y=0 (feet at y=1) under 12 blocks of air, with the player on it holding `items`. */
 async function arena(title, items, feet = [8.5, 1, 8.5]) {
@@ -64,6 +74,11 @@ async function group(name, fn) {
   if (!only || name.includes(only)) await fn();
 }
 
+const ready = await call('player_state');
+if (!ready.ok) {
+  console.error(`no world to test in: ${ready.text.slice(0, 300)}`);
+  process.exit(2);
+}
 await cmd('gamerule doMobSpawning false');
 await cmd('gamerule doDaylightCycle false');
 await cmd('time set day');
@@ -74,7 +89,12 @@ const respawn = start.widgets?.find((w) => w.label === 'Respawn');
 if (respawn) await call('screen_click', { widget: respawn.i });
 await cmd(`forceload add ${X - 16} ${Z - 16} ${X + 32} ${Z + 32}`);
 await tp(8.5, 20, 8.5);
-await sleep(5000);
+// The arenas' chunks have to be here before commands can build in them.
+for (let i = 0; i < 120; i++) {
+  if ((await call('world_block', { pos: at(0, 1, 0) })).ok && (await call('world_block', { pos: at(16, 1, 16) })).ok) break;
+  await sleep(1000);
+}
+await sleep(3000);
 
 await group('shaft', async () => {
   await arena('shaft', ['diamond_pickaxe', 'diamond_shovel', 'cobblestone 16']);
@@ -110,8 +130,13 @@ await group('buried', async () => {
 await group('sealed', async () => {
   // On real terrain, where a search has thousands of cells to wander through.
   await arena('sealed', []);
-  await cmd(`spreadplayers ${X} ${Z} 0 5 false @s`);
+  await cmd('gamemode creative');
+  await cmd(`forceload add ${X + 64} ${Z + 64} ${X + 111} ${Z + 111}`);
   await sleep(4000);
+  await cmd(`execute positioned ${X + 80}.5 0 ${Z + 80}.5 positioned over motion_blocking_no_leaves run tp @s ~ ~ ~`);
+  await sleep(5000);
+  await cmd('gamemode survival');
+  await sleep(500);
   const me = (await call('player_state')).data.block_pos;
   const c = { x: me.x + 14, y: me.y, z: me.z };
   await cmd(`fill ${c.x - 2} ${c.y - 1} ${c.z - 2} ${c.x + 2} ${c.y + 3} ${c.z + 2} stone`);
@@ -241,7 +266,58 @@ await group('flight', async () => {
   await cmd('attribute @s neoforge:creative_flight base set 0');
 });
 
+// Only with Mekanism installed: machines whose server side knows slot rules the client side does not.
+if ((await call('item_info', { item: 'mekanism:metallurgic_infuser' })).ok) {
+  await group('mekanism', async () => {
+    await arena('mekanism infuser', ['mekanism:ingot_osmium 28']);
+    await fill([10, 1, 8], [10, 1, 8], 'mekanism:metallurgic_infuser');
+    let r = await call('action_use_block', { pos: at(10, 1, 8) });
+    check('infuser opens', r.ok && r.data.menu?.open, r);
+    const player = r.data.menu.sections.find((s) => s.owner === 'player');
+    const m = (await call('menu_get', { detail: true })).data;
+    const from = m.slots.find((s) => s.id === 'mekanism:ingot_osmium').slot;
+    const left = async () => (await call('menu_get', { detail: true })).data.slots.filter((s) => s.id === 'mekanism:ingot_osmium' && s.slot >= player.first_slot).reduce((n, s) => n + s.count, 0);
+    let had = await left(), accepted = 0;
+    for (let to = 0; to < player.first_slot; to++) {
+      r = await call('menu_transfer', { from, to, count: 3 });
+      await sleep(500);
+      const now = await left();
+      console.log(`     slot ${to}: ${r.ok ? `moved ${r.data.moved}` : r.data.reason}; inventory ${had} -> ${now}`);
+      check(`slot ${to}: the answer matches what happened`, r.ok ? had - now === r.data.moved && r.data.moved > 0 : now === had, r);
+      if (r.ok) accepted++;
+      had = now;
+    }
+    check('some slot takes osmium', accepted > 0);
+
+    await arena('mekanism heat generator', ['charcoal 20', 'coal 17']);
+    if ((await call('item_info', { item: 'mekanismgenerators:heat_generator' })).ok) {
+      await fill([10, 1, 8], [10, 1, 8], 'mekanismgenerators:heat_generator');
+      await call('action_use_block', { pos: at(10, 1, 8) });
+      const coal = (await call('menu_get', { detail: true })).data.slots.find((s) => s.id === 'minecraft:coal').slot;
+      for (const to of [0, 1]) {
+        r = await call('menu_transfer', { from: coal, to, count: 5 });
+        console.log(`     slot ${to}: ${r.text.slice(0, 160)}`);
+        check(`heat generator slot ${to}: moved or said why not`, r.ok ? r.data.moved > 0 : ['slot_refused', 'not_moved'].includes(r.data.reason), r);
+      }
+      r = await call('menu_transfer', { from: coal });
+      check('shift-click finds the fuel slot', r.ok && r.data.moved > 0, r);
+    }
+
+    await arena('mekanism digital miner', ['mekanism:digital_miner', 'mekanism:basic_universal_cable 4', 'stone 4']);
+    await fill([10, 1, 7], [10, 1, 7], 'stone');
+    r = await call('action_place', { pos: at(10, 1, 8), item: 'mekanism:digital_miner', against: 'down' });
+    check('digital miner without room: says the block refused', !r.ok && r.data.result === 'fail' && r.text.includes('multi-block'), r);
+    r = await call('action_place', { pos: at(8, 1, 12), item: 'mekanism:digital_miner', against: 'down' });
+    check('digital miner with room', r.ok && r.data.placed, r);
+    await fill([4, 1, 4], [4, 1, 4], 'mekanism:basic_universal_cable');
+    await tp(4.89, 1.7, 4.5);
+    r = await call('action_place', { pos: at(5, 1, 4), item: 'minecraft:stone' });
+    check('steps off a cable that overlaps the target', r.ok && r.data.placed, r);
+  });
+}
+
 await call('menu_close');
-console.log(failures ? `\n${failures} FAILURE(S)` : '\nE2E ACTIONS OK');
+if (!checks) failures++;
+console.log(failures ? `\n${failures} FAILURE(S) in ${checks} checks` : `\nE2E ACTIONS OK (${checks} checks)`);
 await client.close();
 process.exit(failures ? 1 : 0);
