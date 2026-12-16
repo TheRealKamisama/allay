@@ -42,7 +42,16 @@ public final class AllayBot extends ServerPlayer {
         setSprinting(sprint && forward > 0 && getFoodData().getFoodLevel() > 6);
         // A real client would send movement packets that make the server run doTick(); do it ourselves.
         connection.resetPosition();
+        if (getAbilities().flying) {
+            // What a client does in LocalPlayer.aiStep: jump rises, sneak sinks, touching the ground ends the flight.
+            int dir = (jump ? 1 : 0) - (sneak ? 1 : 0);
+            if (dir != 0) setDeltaMovement(getDeltaMovement().add(0, dir * getAbilities().getFlyingSpeed() * 3.0F, 0));
+        }
         doTick();
+        if (getAbilities().flying && onGround()) {
+            getAbilities().flying = false;
+            onUpdateAbilities();
+        }
         serverLevel().getChunkSource().move(this);
         autoRespawn();
     }

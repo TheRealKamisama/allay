@@ -41,7 +41,8 @@ public final class ActionApi {
     public static void register(RpcRegistry<Ctx> r) {
         r.register(act("action.move_to")
                 .desc("Walk to a position using pathfinding (walks, jumps 1 block, drops up to 3, climbs ladders, swims; "
-                        + "does not dig or bridge). Returns when arrived or fails with the reason.")
+                        + "does not dig, bridge or fly). Returns when arrived or fails with the reason: buried / nowhere_to_stand (no "
+                        + "spot near the target; 'surface' is the place above it), no_path, unreachable (with closest_pos), search_limit.")
                 .params(Schema.object()
                         .req("pos", Schema.pos(), "Destination (feet position)")
                         .opt("range", Schema.number(0, 32, 1), "Stop within this many blocks")
@@ -49,11 +50,25 @@ public final class ActionApi {
                 .isLong()
                 .handler(c -> start(c, MoveTask.near(c.actor(), WorldApi.pos(c, "pos"), c.p().number("range", 1), c.p().bool("sprint", false)), 120)));
 
+        r.register(act("action.fly_to")
+                .desc("Fly to a position through open air (creative mode, or a server or item that allows flight: player_state shows "
+                        + "may_fly). Takes off by itself, goes around obstacles, and hovers there unless land=true. Does not grant "
+                        + "flight: where a server has a command for it, run that with chat_command first.")
+                .params(Schema.object()
+                        .req("pos", Schema.pos(), "Destination (feet position)")
+                        .opt("range", Schema.number(0, 32, 1), "Stop within this many blocks; 0 = exactly there")
+                        .opt("land", Schema.bool(false), "Come down to the ground below at the end and stop flying"))
+                .isLong()
+                .handler(c -> start(c, new dev.allay.actor.tasks.FlyTask(c.actor(), WorldApi.pos(c, "pos"), c.p().number("range", 1),
+                        c.p().bool("land", false)), 180)));
+
         r.register(act("action.mine")
                 .desc("Break a block like a player: walks into reach (approach), picks the best tool from the inventory "
                         + "(or the given tool), mines for the real break time, then picks up drops (collect). Reports "
                         + "inventory change. Refuses (needs_tool) a block that would drop nothing because no correct tool is "
-                        + "in the inventory, such as a machine without a pickaxe, unless allow_no_drop=true.")
+                        + "in the inventory, such as a machine without a pickaxe, unless allow_no_drop=true. The block under your own "
+                        + "feet with a drop below it is broken from the side; with no side to stand on it fails with would_fall (how "
+                        + "far, into what): approach=false breaks it anyway. For a shaft use action_dig_down.")
                 .params(Schema.object()
                         .req("pos", Schema.pos(), "Block to break")
                         .opt("tool", Schema.str(), "Item to break it with instead of the best tool, e.g. shears when a quest says so")
@@ -66,18 +81,20 @@ public final class ActionApi {
 
         r.register(act("action.mine_many")
                 .desc("Mine up to `count` blocks matching specs near the actor (nearest first), e.g. blocks=['#minecraft:logs'] "
-                        + "to chop a tree, ['iron_ore'] for ore. Specs: id, #tag or substring.")
+                        + "to chop a tree, ['iron_ore'] for ore. Specs: id, #tag or substring. Does not dig its way to buried blocks: "
+                        + "it mines what it can get to and lists the rest under 'unreachable' with the nearest one.")
                 .params(Schema.object()
                         .req("blocks", Schema.array(Schema.str()), "Block specs")
                         .opt("count", Schema.integer(1, 256, 8), "How many to mine")
                         .opt("radius", Schema.integer(1, 32, 12), "Search radius around the actor")
-                        .opt("collect", Schema.bool(true), "Pick up drops"))
+                        .opt("collect", Schema.bool(true), "Pick up drops")
+                        .opt("approach", Schema.bool(true), "Walk to blocks; false: only those in reach from here"))
                 .isLong()
                 .handler(c -> {
                     Actor a = c.actor();
                     var match = Lookup.blocks(c.p().strings("blocks"));
                     return start(c, new MineManyTask(a, match, a.player().blockPosition(), c.p().integer("radius", 12, 1, 32),
-                            c.p().integer("count", 8, 1, 256), c.p().bool("collect", true)), 600);
+                            c.p().integer("count", 8, 1, 256), c.p().bool("collect", true), c.p().bool("approach", true)), 600);
                 }));
 
         r.register(act("action.place")
@@ -107,7 +124,8 @@ public final class ActionApi {
         r.register(act("action.pillar")
                 .desc("Build straight up under yourself like a player (jump, place a block below, repeat) to reach a ledge, "
                         + "roof or tree top that walking cannot. Uses dirt, cobblestone or similar unless 'item' is given. Stops "
-                        + "early at a ceiling (mine it to continue). Needs a full block to stand on, not a slab.")
+                        + "early at a ceiling (mine it to continue). Needs a full block to stand on, not a slab, and water "
+                        + "no deeper than 0.4 blocks.")
                 .params(Schema.object()
                         .req("height", Schema.integer(1, 32, 1), "Blocks to build up")
                         .opt("item", Schema.str(), "Block to build with (id, #tag or substring)"))
@@ -115,11 +133,29 @@ public final class ActionApi {
                 .handler(c -> start(c, new dev.allay.actor.tasks.PillarTask(c.actor(), c.p().integer("height", 1, 1, 32), itemMatch(c)),
                         30 + 3 * c.p().integer("height", 1, 1, 32))));
 
+        r.register(act("action.dig_down")
+                .desc("Dig a one-block shaft straight down under yourself, with the best tool for each block, and pick up the drops. "
+                        + "Checks every block first and stops early ('stopped') before open space that would hurt (would_fall), a fluid "
+                        + "under or beside the next block (fluid), a block that needs a better tool (needs_tool) or bedrock "
+                        + "(unbreakable). action_pillar gets you back up.")
+                .params(Schema.object()
+                        .req("depth", Schema.integer(1, 64, 1), "Blocks to dig")
+                        .opt("collect", Schema.bool(true), "Pick up drops that did not fall along with you")
+                        .opt("allow_no_drop", Schema.bool(false), "Also break blocks that drop nothing with the tools you have"))
+                .isLong()
+                .handler(c -> {
+                    int depth = c.p().integer("depth", 1, 1, 64);
+                    return start(c, new dev.allay.actor.tasks.DigDownTask(c.actor(), depth, c.p().bool("collect", true),
+                            c.p().bool("allow_no_drop", false)), 30 + 15 * depth);
+                }));
+
         r.register(act("action.use_block")
                 .desc("Right-click a block: open a chest/machine GUI (then use menu_* tools), press a button, flip a lever, "
                         + "or use the held/chosen item on the block (bucket, flint and steel, wrench ...). Reports the opened menu "
                         + "and what was 'held': without 'item' the current hand is used, and a held tool (wrench, AE2 network "
-                        + "tool) can take the click instead of the block, so pass item 'empty' to open a GUI bare-handed.")
+                        + "tool) can take the click instead of the block, so pass item 'empty' to open a GUI bare-handed. A bucket works "
+                        + "along the line of sight: an empty one on a fluid source block fills, a full one pours against the face of "
+                        + "the block you name; 'fluid_change' says what moved.")
                 .params(Schema.object()
                         .req("pos", Schema.pos(), "Block to use")
                         .opt("item", Schema.str(), "Hold this item while using (id, #tag, substring), or 'empty' for a bare hand")
@@ -188,7 +224,8 @@ public final class ActionApi {
                 .handler(ActionApi::drop));
 
         r.register(act("action.collect_items")
-                .desc("Walk over dropped items near the actor to pick them up.")
+                .desc("Walk over dropped items near the actor to pick them up. items_left lists what stayed behind and why "
+                        + "(out_of_reach, not_picked_up, inventory_full).")
                 .params(Schema.object().opt("radius", Schema.number(1, 16, 6), "Radius")
                         .opt("items", Schema.array(Schema.str()), "Only pick up these items (id, #tag or substring)"))
                 .isLong()

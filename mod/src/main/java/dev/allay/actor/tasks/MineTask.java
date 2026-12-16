@@ -87,6 +87,31 @@ public final class MineTask implements TaskRunner.Task {
     private int lastAdvance;
     private boolean treading;
 
+    /** Search effort for the walk into reach. */
+    private int maxNodes = 40_000;
+
+    MineTask searchAtMost(int nodes) {
+        maxNodes = nodes;
+        return this;
+    }
+
+    /** Walking only to get off the block to break, which is already in reach. */
+    private boolean steppingOff;
+
+    private RpcException outOfReach(Player p) {
+        double d = Math.sqrt(p.getEyePosition().distanceToSqr(Vec3.atCenterOf(pos)));
+        return RpcException.failed("out_of_reach", pos.toShortString() + " is " + Ser.round(d) + " blocks from your eyes and your reach is "
+                + Ser.round(p.blockInteractionRange()) + ": stand closer (action_move_to a spot beside it, or dig toward it first)");
+    }
+
+    private RpcException wouldFall() {
+        JsonObject d = new JsonObject();
+        Landing l = Landing.below(a.level(), pos);
+        l.describe(d);
+        return RpcException.failed("would_fall", "you stand on this block and there is no other spot to break it from; approach=false "
+                + "breaks it and drops you " + l.text() + " (action_dig_down digs a whole shaft)", d);
+    }
+
     static boolean inReach(Player p, BlockPos pos) {
         return p.canInteractWithBlock(pos, -0.4);
     }
@@ -104,9 +129,18 @@ public final class MineTask implements TaskRunner.Task {
                 // ... and never break the block we stand on when only water or air is under it.
                 boolean onTopOfIt = p.blockPosition().below().equals(pos) && !dev.allay.actor.PathFinder.solidAt(a.level(), pos.below());
                 if (!inReach(p, pos) || (approach && !moved && (p.isInWater() || onTopOfIt))) {
-                    if (!approach) throw RpcException.failed("out_of_reach", "block is out of reach; move closer or pass approach=true");
-                    if (move == null) move = MoveTask.reach(a, pos);
-                    if (move.tick(tick) == null) return null;
+                    if (!approach) throw outOfReach(p);
+                    if (move == null) {
+                        steppingOff = onTopOfIt && inReach(p, pos);
+                        // A side step is near or not there: no long search for it.
+                        move = MoveTask.reach(a, pos, steppingOff ? 4_000 : maxNodes);
+                    }
+                    try {
+                        if (move.tick(tick) == null) return null;
+                    } catch (RpcException e) {
+                        // In a shaft there is no side to step to: say what breaking the floor means instead of "no path".
+                        throw steppingOff ? wouldFall() : e;
+                    }
                     moved = true;
                     if (!inReach(p, pos)) throw RpcException.failed("out_of_reach", "could not get within reach of " + pos.toShortString());
                 }
@@ -204,7 +238,7 @@ public final class MineTask implements TaskRunner.Task {
                 // server, a drop can appear late): wait briefly for it, so inventory_change is not reported empty.
                 if (Inv.counts(p).equals(before) && tick - settleStart < 20) return null;
                 JsonObject o = result(tick);
-                for (String k : new String[] {"items_left_behind", "drops_lost", "inventory_full", "note"}) {
+                for (String k : new String[] {"items_left_behind", "items_left", "drops_lost", "inventory_full", "note"}) {
                     if (collected != null && collected.has(k)) o.add(k, collected.get(k));
                 }
                 if (Inv.counts(p).equals(before) && !o.has("note") && !tool.startsWith("none")) {

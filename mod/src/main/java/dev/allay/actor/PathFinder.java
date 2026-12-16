@@ -58,8 +58,35 @@ public final class PathFinder {
      * @param target used for the heuristic
      */
     public static Result find(Level level, BlockPos start, Predicate<BlockPos> goal, BlockPos target, int maxNodes) {
-        return new PathFinder(level).run(start, goal, target, maxNodes);
+        return find(level, start, goal, target, maxNodes, null);
     }
+
+    /**
+     * @param goals every standable cell that satisfies {@code goal}, if known: a long search then also looks from the
+     *              goal's side, and stops as soon as that side turns out to be closed off (a cave pocket, a 2-high ledge)
+     */
+    public static Result find(Level level, BlockPos start, Predicate<BlockPos> goal, BlockPos target, int maxNodes, @Nullable List<BlockPos> goals) {
+        return new PathFinder(level).run(start, goal, target, maxNodes, goals);
+    }
+
+    /** A route through open air for a flying player (feet cells with room for the body): no ground needed. */
+    public static Result findFlight(Level level, BlockPos start, Predicate<BlockPos> goal, BlockPos target, int maxNodes) {
+        PathFinder f = new PathFinder(level);
+        f.flying = true;
+        return f.run(start, goal, target, maxNodes, null);
+    }
+
+    /** Whether a player's body fits with the feet at {@code p} (no ground needed; not in lava, fire or the like). */
+    public static boolean fitsAt(Level level, BlockPos p) {
+        return new PathFinder(level).open2(p);
+    }
+
+    /** Height the feet rest at when standing at {@code p}. */
+    public static double floorAt(Level level, BlockPos p) {
+        return new PathFinder(level).floor(p);
+    }
+
+    private boolean flying;
 
     /** Whether a player's feet can rest at {@code p} (used to fix up targets that point into the ground). */
     public static boolean standableAt(Level level, BlockPos p) {
@@ -71,8 +98,11 @@ public final class PathFinder {
         return !new PathFinder(level).passable(p);
     }
 
-    private Result run(BlockPos start, Predicate<BlockPos> goal, BlockPos target, int maxNodes) {
-        if (!standable(start) && standable(start.above())) start = start.above();
+    /** Nodes after which a search that has not arrived yet checks whether the goal can be reached at all. */
+    private static final int CHECK_GOAL_AFTER = 3_000, GOAL_SIDE_MAX = 600;
+
+    private Result run(BlockPos start, Predicate<BlockPos> goal, BlockPos target, int maxNodes, @Nullable List<BlockPos> goals) {
+        if (!flying && !standable(start) && standable(start.above())) start = start.above();
         PriorityQueue<Node> open = new PriorityQueue<>();
         Long2ObjectOpenHashMap<Node> best = new Long2ObjectOpenHashMap<>();
         Node s = new Node(start, 0, h(start, target), null);
@@ -84,9 +114,12 @@ public final class PathFinder {
             Node n = open.poll();
             if (n != best.get(n.pos.asLong())) continue; // stale entry
             expanded++;
+            if (expanded == CHECK_GOAL_AFTER && goals != null && closedOff(goals, best)) {
+                return new Result(closest == s ? List.of() : reconstruct(closest), false, expanded, "no_path");
+            }
             if (goal.test(n.pos)) return new Result(reconstruct(n), true, expanded, null);
             if (n.h < closest.h) closest = n;
-            for (Move m : neighbours(n.pos)) {
+            for (Move m : flying ? airNeighbours(n.pos) : neighbours(n.pos)) {
                 double g = n.g + m.cost;
                 Node prev = best.get(m.to.asLong());
                 if (prev != null && prev.g <= g) continue;
@@ -99,7 +132,62 @@ public final class PathFinder {
         return new Result(closest == s ? List.of() : reconstruct(closest), false, expanded, why);
     }
 
+    /** Whether no route leads from {@code start} to any of the goal cells because their side is closed off (false: unknown). */
+    public static boolean closedOff(Level level, BlockPos start, List<BlockPos> goals) {
+        Long2ObjectOpenHashMap<Node> reached = new Long2ObjectOpenHashMap<>();
+        reached.put(start.asLong(), new Node(start, 0, 0, null));
+        return new PathFinder(level).closedOff(goals, reached);
+    }
+
     private record Move(BlockPos to, double cost) {}
+
+    /**
+     * Walks the moves backwards from the goal cells. True when that runs out of cells without meeting anything the
+     * search has reached: no route exists, however long the forward search would go on. False when undecided.
+     */
+    private boolean closedOff(List<BlockPos> goals, Long2ObjectOpenHashMap<Node> reached) {
+        java.util.ArrayDeque<BlockPos> queue = new java.util.ArrayDeque<>(goals);
+        java.util.Set<BlockPos> seen = new java.util.HashSet<>(goals);
+        java.util.Map<BlockPos, java.util.Set<BlockPos>> moves = new java.util.HashMap<>();
+        while (!queue.isEmpty()) {
+            BlockPos q = queue.poll();
+            if (reached.containsKey(q.asLong())) return false;
+            if (seen.size() > GOAL_SIDE_MAX) return false;
+            // One move changes the height by -3 (a drop) to +2 (out of water onto a ledge).
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) for (int dy = -2; dy <= 3; dy++) {
+                BlockPos from = q.offset(dx, dy, dz);
+                // Unknown terrain next to the goal: a way in may exist there.
+                if (state(from) == null && level.isInWorldBounds(from)) return false;
+                if (seen.contains(from) || !standableOrSwim(from)) continue;
+                var to = moves.computeIfAbsent(from, f -> {
+                    java.util.Set<BlockPos> t = new java.util.HashSet<>();
+                    for (Move m : neighbours(f)) t.add(m.to);
+                    return t;
+                });
+                if (to.contains(q)) {
+                    seen.add(from);
+                    queue.add(from);
+                }
+            }
+        }
+        return true;
+    }
+
+    /** Flying: the 26 cells around, never squeezing past a corner (every cell the body sweeps through must be open). */
+    private List<Move> airNeighbours(BlockPos p) {
+        List<Move> out = new ArrayList<>(26);
+        for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) {
+            if (dx == 0 && dy == 0 && dz == 0) continue;
+            boolean free = true;
+            for (int x = 0; x <= Math.abs(dx) && free; x++) for (int y = 0; y <= Math.abs(dy) && free; y++) for (int z = 0; z <= Math.abs(dz) && free; z++) {
+                free = open2(p.offset(x * dx, y * dy, z * dz));
+            }
+            if (!free) continue;
+            BlockPos to = p.offset(dx, dy, dz);
+            out.add(new Move(to, Math.sqrt(dx * dx + dy * dy + dz * dz) + (isWater(to) ? 4 : 0)));
+        }
+        return out;
+    }
 
     private List<Move> neighbours(BlockPos p) {
         List<Move> out = new ArrayList<>(12);

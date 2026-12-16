@@ -62,4 +62,5 @@ def floor(name: str, sx: int, sy: int, sz: int, block: str = "minecraft:stone"):
 if __name__ == "__main__":
     floor("floor_8", 8, 5, 8)
     floor("floor_16", 16, 6, 16)
+    floor("tall_9", 9, 16, 9)
     print("wrote", sorted(p.name for p in OUT.glob("*.nbt")))

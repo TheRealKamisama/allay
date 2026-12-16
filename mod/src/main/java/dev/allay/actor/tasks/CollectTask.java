@@ -22,7 +22,15 @@ public final class CollectTask implements TaskRunner.Task {
     private int idleSince = -1;
     private boolean timedOut;
     private java.util.Map<String, Integer> before = java.util.Map.of();
-    private final java.util.Set<Integer> unreachable = new java.util.HashSet<>();
+    /** Drops given up on, by entity id, with the reason: "out_of_reach" or "not_picked_up". */
+    private final java.util.Map<Integer, String> skipped = new java.util.HashMap<>();
+    /** Ticks the drop being chased has been in pickup range without being picked up. */
+    private int touching;
+    private Vec3 plannedFor = Vec3.ZERO;
+    private int walks;
+
+    /** A freshly thrown item can be picked up after 40 ticks; one still there later is reserved for someone else. */
+    private static final int MAX_TOUCHING = 60;
 
     private final java.util.Map<Integer, ItemEntity> seen = new java.util.HashMap<>();
     private final java.util.Set<Integer> noRoom = new java.util.HashSet<>();
@@ -48,6 +56,22 @@ public final class CollectTask implements TaskRunner.Task {
     }
 
     @Override
+    public String progress() {
+        ItemEntity e = chasing;
+        if (e == null) return "looking for drops";
+        return dev.allay.api.Ser.id(e.getItem()) + " at " + e.blockPosition().toShortString() + ", "
+                + dev.allay.api.Ser.round(e.distanceTo(a.player())) + " blocks away"
+                + (skipped.isEmpty() ? "" : "; " + skipped.size() + " given up on");
+    }
+
+    private void skip(ItemEntity e, String why) {
+        skipped.put(e.getId(), why);
+        a.stopMoving();
+        move = null;
+        chasing = null;
+    }
+
+    @Override
     public @Nullable Object tick(int tick) {
         if (start < 0) {
             start = tick;
@@ -59,7 +83,7 @@ public final class CollectTask implements TaskRunner.Task {
             return finish();
         }
         List<ItemEntity> items = a.level().getEntitiesOfClass(ItemEntity.class, new AABB(center, center).inflate(radius),
-                e -> e.isAlive() && !unreachable.contains(e.getId()) && (filter == null || filter.test(e.getItem())));
+                e -> e.isAlive() && !skipped.containsKey(e.getId()) && (filter == null || filter.test(e.getItem())));
         // Items the inventory cannot take are left alone (walking onto them would pick nothing up).
         items.removeIf(e -> {
             if (dev.allay.actor.Inv.fits(a.player(), e.getItem())) return false;
@@ -74,17 +98,33 @@ public final class CollectTask implements TaskRunner.Task {
         }
         idleSince = -1;
         ItemEntity nearest = items.stream().min(Comparator.comparingDouble(e -> e.distanceToSqr(a.player()))).get();
-        if (nearest != chasing || move == null) {
+        if (nearest != chasing) {
             chasing = nearest;
-            // Pickup reaches ~1 block around the player; a small search keeps hopeless items cheap.
-            move = MoveTask.near(a, nearest.blockPosition(), 1.0, false, 3_000);
+            move = null;
+            touching = 0;
+            walks = 0;
+        }
+        if (MoveTask.inPickupRange(a.player(), nearest)) {
+            // Close enough: the game picks it up by itself once the drop's pickup delay is over.
+            if (move != null) a.stopMoving();
+            move = null;
+            if (++touching > MAX_TOUCHING) skip(nearest, "not_picked_up");
+            return null;
+        }
+        if (move == null) {
+            // A drop that stays put gets one walk; one that drifts (in water) a few.
+            if (walks > 0 && (walks >= 4 || nearest.position().distanceTo(plannedFor) < 0.5)) {
+                skip(nearest, "out_of_reach");
+                return null;
+            }
+            walks++;
+            plannedFor = nearest.position();
+            move = MoveTask.toPickUp(a, nearest, 3_000); // a small search keeps hopeless drops cheap
         }
         try {
             if (move.tick(tick) != null) move = null;
         } catch (RuntimeException noPath) {
-            // Can't reach that item: skip it and try the others.
-            unreachable.add(nearest.getId());
-            move = null;
+            skip(nearest, "out_of_reach");
         }
         return null;
     }
@@ -96,13 +136,23 @@ public final class CollectTask implements TaskRunner.Task {
         JsonObject got = dev.allay.actor.Inv.diff(before, dev.allay.actor.Inv.counts(a.player()));
         if (!got.isEmpty()) o.add("collected", got);
         AABB area = new AABB(center, center).inflate(radius);
-        int left = a.level().getEntitiesOfClass(ItemEntity.class, area,
-                e -> e.isAlive() && (filter == null || filter.test(e.getItem()))).size();
-        if (left > 0) {
-            o.addProperty("items_left_behind", left);
+        List<ItemEntity> left = a.level().getEntitiesOfClass(ItemEntity.class, area,
+                e -> e.isAlive() && (filter == null || filter.test(e.getItem())));
+        if (!left.isEmpty()) {
+            o.addProperty("items_left_behind", left.size());
+            com.google.gson.JsonArray which = new com.google.gson.JsonArray();
+            for (ItemEntity e : left) {
+                if (which.size() >= 5) break;
+                JsonObject d = dev.allay.bridge.Json.obj("item", dev.allay.api.Ser.id(e.getItem()), "count", e.getItem().getCount(),
+                        "pos", dev.allay.api.Ser.vec(e.position()));
+                String why = noRoom.contains(e.getId()) ? "inventory_full" : skipped.get(e.getId());
+                if (why != null) d.addProperty("why", why);
+                which.add(d);
+            }
+            o.add("items_left", which);
             o.addProperty("note", timedOut
                     ? "ran out of time before picking up everything; action_collect_items picks up the rest"
-                    : "some drops could not be reached (walled in or out of reach); see world_entities");
+                    : "some drops could not be picked up (items_left says where and why): dig or bridge to them, or leave them");
         }
         // Drops that left the area while we chased them: sinking in water, falling off an edge, carried by a current.
         com.google.gson.JsonArray gone = new com.google.gson.JsonArray();

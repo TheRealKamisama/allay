@@ -66,8 +66,8 @@ public final class Inv {
     }
 
     /**
-     * Empties the main hand like a player would: select an empty hotbar slot, or move the held stack into a free
-     * inventory slot. Returns false when the inventory is full.
+     * Empties the main hand like a player would: select an empty hotbar slot, move a hotbar stack into a free inventory
+     * slot, or top up other stacks of the same item with it. Returns false when the inventory is full.
      */
     public static boolean emptyHand(Actor a) {
         Player p = a.player();
@@ -82,7 +82,7 @@ public final class Inv {
         // slot first: a pack refused swapping the held item on the server, after the client had already predicted it.
         int free = -1;
         for (int i = 9; i < 36 && free < 0; i++) if (p.getInventory().getItem(i).isEmpty()) free = i;
-        if (free < 0) return false;
+        if (free < 0) return mergeAway(a);
         if (p.containerMenu != p.inventoryMenu) a.closeMenu();
         int sel = p.getInventory().selected;
         for (int k = 1; k <= 9; k++) {
@@ -92,6 +92,36 @@ public final class Inv {
                 if (h != p.getInventory().selected) a.selectHotbar(h);
                 return true;
             }
+        }
+        return false;
+    }
+
+    /** Frees a hotbar slot by spreading its stack over other stacks of the same item; false when none has the room for it. */
+    private static boolean mergeAway(Actor a) {
+        Player p = a.player();
+        Inventory inv = p.getInventory();
+        for (int k = 0; k < 9; k++) {
+            int h = (inv.selected + k) % 9;
+            ItemStack st = inv.getItem(h);
+            int room = 0;
+            for (int i = 0; i < 36; i++) {
+                ItemStack o = inv.getItem(i);
+                if (i != h && ItemStack.isSameItemSameComponents(o, st)) room += o.getMaxStackSize() - o.getCount();
+            }
+            if (room < st.getCount()) continue;
+            if (p.containerMenu != p.inventoryMenu) a.closeMenu();
+            a.clickSlot(36 + h, 0, ClickType.PICKUP);
+            for (int i = 0; i < 36 && !p.inventoryMenu.getCarried().isEmpty(); i++) {
+                ItemStack o = inv.getItem(i);
+                if (i == h || !ItemStack.isSameItemSameComponents(o, p.inventoryMenu.getCarried()) || o.getCount() >= o.getMaxStackSize()) continue;
+                a.clickSlot(i < 9 ? 36 + i : i, 0, ClickType.PICKUP);
+            }
+            if (!p.inventoryMenu.getCarried().isEmpty()) {
+                a.clickSlot(36 + h, 0, ClickType.PICKUP);
+                return false;
+            }
+            if (h != inv.selected) a.selectHotbar(h);
+            return true;
         }
         return false;
     }

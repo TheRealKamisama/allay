@@ -27,7 +27,7 @@ public final class PlayerApi {
     public static void register(RpcRegistry<Ctx> r) {
         r.register(RpcMethod.<Ctx>builder("player.state")
                 .desc("The actor's position, rotation, health, food, XP, armor, effects, held items, game mode and the "
-                        + "block it is looking at.")
+                        + "block it is looking at. may_fly and flying appear when flight is allowed (action_fly_to).")
                 .actor()
                 .handler(PlayerApi::state));
 
@@ -62,6 +62,10 @@ public final class PlayerApi {
         o.addProperty("armor", p.getArmorValue());
         o.addProperty("game_mode", p.isSpectator() ? "spectator" : p.isCreative() ? "creative" : "survival");
         o.addProperty("on_ground", p.onGround());
+        if (p.mayFly()) {
+            o.addProperty("may_fly", true);
+            o.addProperty("flying", p.getAbilities().flying);
+        }
         // The game shows the world only as its chunks arrive: with a lagging server a player can stand in (or fall
         // through) an empty world that is not there yet. Say so instead of reporting a fall into nothing as normal.
         if (!p.level().isLoaded(p.blockPosition()) || p.getY() < p.level().getMinBuildHeight()) {

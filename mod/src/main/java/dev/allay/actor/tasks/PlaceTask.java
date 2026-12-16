@@ -30,7 +30,12 @@ public final class PlaceTask implements TaskRunner.Task {
     private final boolean approach;
     private @Nullable MoveTask move;
     private @Nullable MoveTask aside;
-    private boolean asideDone;
+    private int asides;
+    /** The first click did nothing: a second one goes to another neighbour, with the sneak key held for longer. */
+    private boolean retried;
+    private @Nullable String openedInstead;
+    private int holdUntil;
+    private net.minecraft.world.inventory.@Nullable AbstractContainerMenu menuAtClick;
     private @Nullable BlockHitResult hit;
     private BlockState before;
     private int step;
@@ -71,6 +76,8 @@ public final class PlaceTask implements TaskRunner.Task {
         Player p = a.player();
         switch (step) {
             case 0 -> {
+                // The first click did work, the server was just slow to say so.
+                if (retried && !a.level().getBlockState(pos).equals(before)) return done(a.level().getBlockState(pos));
                 before = a.level().getBlockState(pos);
                 if (!before.canBeReplaced()) {
                     throw RpcException.failed("occupied", "position is occupied by " + Ser.id(before) + "; mine it first");
@@ -80,15 +87,17 @@ public final class PlaceTask implements TaskRunner.Task {
                     if (move == null) move = MoveTask.reach(a, pos);
                     if (move.tick(tick) == null) return null;
                 }
-                // Standing in the way (the walk or a pickup ended next to the spot): step back once, then place.
-                boolean inTheWay = p.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(pos));
-                if (inTheWay && approach && aside == null) aside = MoveTask.reachClear(a, pos);
-                if (aside != null && !asideDone) {
-                    if (aside.tick(tick) == null) return null;
-                    asideDone = true;
-                    inTheWay = p.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(pos));
+                // Standing in the way (the walk or a pickup ended next to the spot): step back, then place.
+                if (aside == null && inTheWay(p)) {
+                    if (!approach) throw RpcException.failed("inside_player", "you are standing in the target position: move away or pass approach=true");
+                    if (++asides > 2) throw RpcException.failed("inside_player", "you are standing in the target position and stepping aside did not clear it");
+                    aside = MoveTask.reachClear(a, pos);
                 }
-                if (inTheWay) throw RpcException.failed("inside_player", "the actor is standing in the target position");
+                if (aside != null) {
+                    if (aside.tick(tick) == null) return null;
+                    aside = null;
+                    if (inTheWay(p)) return null;
+                }
                 if (item != null && !item.test(p.getMainHandItem())) {
                     int slot = Inv.find(p, item);
                     if (slot < 0) throw RpcException.failed("missing_item", "the item to place is not in the inventory");
@@ -99,19 +108,20 @@ public final class PlaceTask implements TaskRunner.Task {
                 if (hit == null) throw RpcException.failed("no_support", "no adjacent block to place against at " + pos.toShortString());
                 if (wantProps != null) want = wantedFromProps(p.getMainHandItem());
                 if (want != null) orient(p);
-                boolean sneak = a.level().getBlockEntity(hit.getBlockPos()) != null || interactive(hit.getBlockPos());
                 aim();
-                if (sneak) a.move(0, 0, false, true, false);
+                if (retried || dev.allay.actor.BlockUse.reacts(a.level(), hit.getBlockPos())) a.move(0, 0, false, true, false);
                 // Always wait one tick: the server must see the new rotation (and sneak state) before the click.
+                holdUntil = tick + (retried ? 4 : 1);
                 step = 1;
                 return null;
             }
             case 1 -> {
-                step = 2;
+                if (tick >= holdUntil) step = 2;
                 return null;
             }
             case 2 -> {
                 aim();
+                menuAtClick = p.containerMenu;
                 result = a.useItemOn(InteractionHand.MAIN_HAND, hit);
                 a.stopMoving();
                 clickedAt = tick;
@@ -121,12 +131,42 @@ public final class PlaceTask implements TaskRunner.Task {
             default -> {
                 BlockState now = a.level().getBlockState(pos);
                 if (!now.equals(before)) return done(now);
-                if (tick - clickedAt > 8) {
-                    throw RpcException.failed("not_placed", "the block was not placed (interaction result: " + result + ")");
+                boolean opened = p.containerMenu != menuAtClick && p.containerMenu != p.inventoryMenu;
+                if (tick - clickedAt <= 8 + a.serverAnswerTicks() && !opened) return null;
+                if (opened) {
+                    openedInstead = Ser.id(a.level().getBlockState(hit.getBlockPos()));
+                    a.closeMenu();
                 }
-                return null;
+                // "Success" without a block, or a GUI: the neighbour took the click. Another neighbour may not.
+                if (!retried && (opened || result.consumesAction())) {
+                    retried = true;
+                    step = 0;
+                    return null;
+                }
+                throw notPlaced(p);
             }
         }
+    }
+
+    private boolean inTheWay(Player p) {
+        return p.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(pos));
+    }
+
+    private RpcException notPlaced(Player p) {
+        JsonObject d = new JsonObject();
+        BlockState support = a.level().getBlockState(hit.getBlockPos());
+        d.addProperty("result", result.toString().toLowerCase());
+        d.addProperty("item", Ser.id(p.getMainHandItem()));
+        d.addProperty("clicked", Ser.id(support));
+        d.add("clicked_pos", Ser.pos(hit.getBlockPos()));
+        d.addProperty("face", hit.getDirection().getName());
+        if (openedInstead != null) d.addProperty("opened_instead", openedInstead);
+        if (retried) d.addProperty("tries", 2);
+        return RpcException.failed("not_placed", "the block was not placed (interaction result: " + result + ", clicking the "
+                + hit.getDirection().getName() + " face of " + Ser.id(support) + " at " + hit.getBlockPos().toShortString() + "). "
+                + (result == InteractionResult.FAIL
+                        ? "The block itself refused the spot: multi-block machines need free space around it, some blocks a certain support"
+                        : "Something else answered the click; try another neighbour (against) or check for a protected area"), d);
     }
 
     private void aim() {
@@ -206,27 +246,28 @@ public final class PlaceTask implements TaskRunner.Task {
         return out;
     }
 
-    private boolean interactive(BlockPos p) {
-        // Cheap heuristic for blocks without block entities that still react to use (doors, levers, crafting table ...)
-        BlockState s = a.level().getBlockState(p);
-        String id = Ser.id(s);
-        return id.contains("door") || id.contains("lever") || id.contains("button") || id.contains("crafting_table")
-                || id.contains("gate") || id.contains("bed") || id.contains("anvil") || id.contains("table");
-    }
-
     private @Nullable BlockHitResult support() {
         Direction[] order = preferredFace != null
                 ? new Direction[] {preferredFace.getOpposite()}
                 : new Direction[] {Direction.DOWN, Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST, Direction.UP};
+        BlockHitResult best = null;
+        int bestRank = -1;
         for (Direction d : order) {
             BlockPos n = pos.relative(d);
             BlockState ns = a.level().getBlockState(n);
             if (ns.isAir() || ns.canBeReplaced() || ns.getCollisionShape(a.level(), n).isEmpty()) continue;
             Direction face = d.getOpposite();
             Vec3 loc = Vec3.atCenterOf(n).add(Vec3.atLowerCornerOf(face.getNormal()).scale(0.5));
-            return new BlockHitResult(loc, face, n, false);
+            BlockHitResult h = new BlockHitResult(loc, face, n, false);
+            if (!retried) return h;
+            // Second try: a neighbour that does nothing when clicked, else one other than the first, else the same again.
+            int rank = !dev.allay.actor.BlockUse.reacts(a.level(), n) && !n.equals(hit.getBlockPos()) ? 2 : n.equals(hit.getBlockPos()) ? 0 : 1;
+            if (rank > bestRank) {
+                bestRank = rank;
+                best = h;
+            }
         }
-        return null;
+        return best;
     }
 
     private BlockState wantedFromProps(ItemStack held) {
@@ -279,5 +320,6 @@ public final class PlaceTask implements TaskRunner.Task {
     public void onStop() {
         a.stopMoving();
         if (move != null) move.onStop();
+        if (aside != null) aside.onStop();
     }
 }

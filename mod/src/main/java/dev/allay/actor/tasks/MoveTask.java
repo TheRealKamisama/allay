@@ -32,6 +32,12 @@ public final class MoveTask implements TaskRunner.Task {
     private double bestDist = Double.MAX_VALUE;
     private double lastPartialEnd = Double.MAX_VALUE;
     private @Nullable String screenAtStart;
+    /** Blocks around {@link #target} that hold every cell the goal can accept; 0 when too many to list. */
+    private int goalRadius;
+    /** The goal is a range the caller chose ({@link #near}), not the reach of the hand. */
+    private boolean rangeGiven;
+    /** Ends the walk as soon as it holds, instead of {@link #goal} (which then only says where to walk). */
+    private java.util.function.@Nullable BooleanSupplier until;
 
     public MoveTask(Actor a, Predicate<BlockPos> goal, BlockPos target, boolean sprint) {
         this(a, goal, target, sprint, 40_000);
@@ -54,7 +60,40 @@ public final class MoveTask implements TaskRunner.Task {
     public static MoveTask near(Actor a, BlockPos target, double range, boolean sprint, int maxNodes) {
         BlockPos t = feetTarget(a, target);
         double r2 = range * range;
-        return new MoveTask(a, p -> p.distSqr(t) <= r2 + 1e-6, t, sprint, maxNodes);
+        MoveTask m = new MoveTask(a, p -> p.distSqr(t) <= r2 + 1e-6, t, sprint, maxNodes);
+        m.goalRadius = (int) Math.ceil(range) + 1;
+        m.rangeGiven = true;
+        return m;
+    }
+
+    /**
+     * Walks until the player picks up {@code e}. Pickup works by boxes, not block cells: the player's box grown by
+     * (1, 0.5, 1) must touch the item's, so a drop at the far edge of the next block is out of reach from here.
+     */
+    public static MoveTask toPickUp(Actor a, net.minecraft.world.entity.item.ItemEntity e, int maxNodes) {
+        MoveTask m = new MoveTask(a, p -> picksUpFrom(a, p, e, 0.35), e.blockPosition(), false, maxNodes);
+        // Waypoints are reached to within 0.35 of their centre: prefer a cell from which that is always close enough.
+        m.fallbackGoal = p -> picksUpFrom(a, p, e, 0);
+        m.goalRadius = 3;
+        m.until = () -> inPickupRange(a.player(), e);
+        return m;
+    }
+
+    /** For a target that moves (a mob in the air): walk as close as possible even when no spot is in range right now. */
+    MoveTask chase() {
+        goalRadius = 0;
+        return this;
+    }
+
+    private static boolean picksUpFrom(Actor a, BlockPos p, net.minecraft.world.entity.item.ItemEntity e, double slack) {
+        double y = PathFinder.floorAt(a.level(), p), half = 0.3 + 1.0 - slack;
+        return new net.minecraft.world.phys.AABB(p.getX() + 0.5 - half, y - 0.5, p.getZ() + 0.5 - half,
+                p.getX() + 0.5 + half, y + 2.3, p.getZ() + 0.5 + half).intersects(e.getBoundingBox());
+    }
+
+    /** The test Player.aiStep makes before it picks an item up. */
+    static boolean inPickupRange(Player p, net.minecraft.world.entity.Entity e) {
+        return p.getBoundingBox().inflate(1.0, 0.5, 1.0).intersects(e.getBoundingBox());
     }
 
     /** Agents often give the block they want to stand ON: move such targets up to the free space above. */
@@ -71,14 +110,21 @@ public final class MoveTask implements TaskRunner.Task {
         return target;
     }
 
-    /** Like {@link #reach}, but at least two blocks away sideways so the body cannot overlap the target block. */
+    /**
+     * Like {@link #reach}, but clear of the target block: two blocks away sideways, so that no part of the body is in it
+     * wherever in the cell the walk ends. Only when there is no such spot, one that is higher or lower.
+     */
     public static MoveTask reachClear(Actor a, BlockPos target) {
         double reach = Math.max(2.5, a.player().blockInteractionRange() - 0.8);
         double r2 = reach * reach;
         Vec3 c = Vec3.atCenterOf(target);
-        return new MoveTask(a, p -> (Math.max(Math.abs(p.getX() - target.getX()), Math.abs(p.getZ() - target.getZ())) >= 2
-                        || p.getY() > target.getY() || p.getY() + 1 < target.getY())
-                && new Vec3(p.getX() + 0.5, p.getY() + 1.62, p.getZ() + 0.5).distanceToSqr(c) <= r2, target, false);
+        Predicate<BlockPos> inReach = p -> new Vec3(p.getX() + 0.5, p.getY() + 1.62, p.getZ() + 0.5).distanceToSqr(c) <= r2;
+        MoveTask m = new MoveTask(a, p -> inReach.test(p)
+                && Math.max(Math.abs(p.getX() - target.getX()), Math.abs(p.getZ() - target.getZ())) >= 2, target, false);
+        // Judge the height by where the feet really rest: on a cable or slab they are inside the block below their cell.
+        m.fallbackGoal = p -> inReach.test(p) && (PathFinder.floorAt(a.level(), p) >= target.getY() + 1 || p.getY() + 1 < target.getY());
+        m.goalRadius = (int) Math.ceil(reach) + 2;
+        return m;
     }
 
     private static boolean wet(Actor a, BlockPos p) {
@@ -87,6 +133,10 @@ public final class MoveTask implements TaskRunner.Task {
 
     /** Goal: a spot from which the block at {@code target} is within interaction reach (and not inside it). */
     public static MoveTask reach(Actor a, BlockPos target) {
+        return reach(a, target, 40_000);
+    }
+
+    public static MoveTask reach(Actor a, BlockPos target, int maxNodes) {
         double reach = Math.max(2.5, a.player().blockInteractionRange() - 0.8);
         double r2 = reach * reach;
         Vec3 c = Vec3.atCenterOf(target);
@@ -97,8 +147,9 @@ public final class MoveTask implements TaskRunner.Task {
                 && new Vec3(p.getX() + 0.5, p.getY() + 1.62, p.getZ() + 0.5).distanceToSqr(c) <= r2;
         // Prefer a spot out of the water: breaking is five times slower with the eyes under water and five times again
         // when floating instead of standing, and the air runs out. Only if there is none, any spot in reach.
-        MoveTask m = new MoveTask(a, p -> inReach.test(p) && !wet(a, p) && !wet(a, p.above()), target, false);
+        MoveTask m = new MoveTask(a, p -> inReach.test(p) && !wet(a, p) && !wet(a, p.above()), target, false, maxNodes);
         m.fallbackGoal = inReach;
+        m.goalRadius = (int) Math.ceil(reach) + 2;
         return m;
     }
 
@@ -143,24 +194,72 @@ public final class MoveTask implements TaskRunner.Task {
     }
 
     public boolean atGoal() {
-        return goal.test(feetNode());
+        return until != null ? until.getAsBoolean() : goal.test(feetNode());
+    }
+
+    /**
+     * Every standable cell the goal accepts, or null when that is not known (a wide goal, or terrain that is not loaded).
+     * An empty list means there is nowhere to stand, so no search is needed to say so.
+     */
+    private @Nullable List<BlockPos> goalCells(Predicate<BlockPos> goal) {
+        if (goalRadius <= 0 || goalRadius > 9) return null;
+        var level = a.level();
+        List<BlockPos> out = new java.util.ArrayList<>();
+        for (BlockPos p : BlockPos.betweenClosed(target.offset(-goalRadius, -goalRadius, -goalRadius), target.offset(goalRadius, goalRadius, goalRadius))) {
+            if (!goal.test(p)) continue;
+            if (level.isInWorldBounds(p) && !level.isLoaded(p)) return null;
+            if (PathFinder.standableAt(level, p)) out.add(p.immutable());
+        }
+        return out;
+    }
+
+    /** First place to stand straight above the target, or null. */
+    private @Nullable BlockPos surfaceAbove() {
+        for (BlockPos p = target.above(); p.getY() < a.level().getMaxBuildHeight() && a.level().isLoaded(p); p = p.above()) {
+            if (PathFinder.standableAt(a.level(), p)) return p;
+        }
+        return null;
+    }
+
+    private RpcException nowhereToStand() {
+        JsonObject data = new JsonObject();
+        boolean buried = PathFinder.solidAt(a.level(), target);
+        data.addProperty("reason", buried ? "buried" : "nowhere_to_stand");
+        data.addProperty("nodes_searched", 0);
+        BlockPos top = surfaceAbove();
+        if (top != null) data.add("surface", Ser.pos(top));
+        underwaterWarning(a.player(), data);
+        return new RpcException(RpcException.ACTION_FAILED, buried
+                ? target.toShortString() + " is inside solid blocks with nowhere to stand near it: " + (rangeGiven ? "pass a larger range, or " : "") + "dig to it"
+                        + (top == null ? "" : ": action_move_to the surface at " + top.toShortString() + ", then action_dig_down")
+                : "there is nowhere to stand near " + target.toShortString() + " (open air, or no room for the body); build up to it "
+                        + "(action_pillar, action_place) or choose another target", data);
     }
 
     private void plan() {
         Player p = a.player();
-        PathFinder.Result r = PathFinder.find(a.level(), feetNode(), goal, target, maxNodes);
-        if (!r.complete() && fallbackGoal != null) {
+        List<BlockPos> cells = goalCells(goal);
+        PathFinder.Result r = cells != null && cells.isEmpty() ? null : PathFinder.find(a.level(), feetNode(), goal, target, maxNodes, cells);
+        if ((r == null || !r.complete()) && fallbackGoal != null) {
             goal = fallbackGoal;
             fallbackGoal = null;
-            r = PathFinder.find(a.level(), feetNode(), goal, target, maxNodes);
+            cells = goalCells(goal);
+            r = cells != null && cells.isEmpty() ? null : PathFinder.find(a.level(), feetNode(), goal, target, maxNodes, cells);
+        }
+        if (r == null) {
+            a.stopMoving();
+            throw nowhereToStand();
         }
         if (r.path().isEmpty() && !r.complete()) {
             JsonObject data = new JsonObject();
             data.addProperty("reason", r.failure());
             data.addProperty("nodes_searched", r.expanded());
+            boolean flying = p.getAbilities().flying;
+            if (flying) data.addProperty("flying", true);
             underwaterWarning(p, data);
             throw new RpcException(RpcException.ACTION_FAILED, "no path to " + target.toShortString()
-                    + " (" + r.failure() + "); the area may be blocked, unloaded or need mining/bridging", data);
+                    + " (" + r.failure() + "); " + (flying ? "you are flying and this walks: use action_fly_to"
+                    : "the area may be blocked, unloaded or need mining/bridging"), data);
         }
         if (!r.complete()) {
             // Partial path: only keep going while each new plan ends meaningfully closer to the target.

@@ -41,7 +41,7 @@ public final class AttackTask implements TaskRunner.Task {
         if (!p.canInteractWithEntity(e, -0.3)) {
             if (!approach) throw RpcException.failed("out_of_reach", "target is out of reach");
             if (move == null || tick - lastPlan > 20) {
-                move = MoveTask.near(a, e.blockPosition(), Math.max(1.5, reach - 1), true);
+                move = MoveTask.near(a, e.blockPosition(), Math.max(1.5, reach - 1), true).chase();
                 lastPlan = tick;
             }
             try {

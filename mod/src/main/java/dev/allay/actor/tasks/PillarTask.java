@@ -85,13 +85,7 @@ public final class PillarTask implements TaskRunner.Task {
             }
             // Centre on the block first: the body is 0.6 wide, and off-centre it bumps into whatever hangs over the
             // neighbouring column and never jumps high enough.
-            double dx = feet.getX() + 0.5 - p.getX(), dz = feet.getZ() + 0.5 - p.getZ();
-            if (dx * dx + dz * dz > 0.12 * 0.12) {
-                if (tick - stepStart > 40) throw RpcException.failed("not_centered", "could not stand in the middle of " + feet.toShortString());
-                a.setRotation((float) Math.toDegrees(Math.atan2(-dx, dz)), 0f);
-                a.move(Math.sqrt(dx * dx + dz * dz) > 0.3 ? 0.6f : 0.25f, 0, false, true, false); // sneaking: never walk off an edge
-                return null;
-            }
+            if (!Centering.tick(a, feet, tick, stepStart)) return null;
             a.stopMoving();
             int slot = slot(p);
             if (slot < 0) throw RpcException.failed("missing_item", built == 0
@@ -102,15 +96,27 @@ public final class PillarTask implements TaskRunner.Task {
             stepStart = tick;
         }
         BlockPos t = target;
-        a.setRotation(p.getYRot(), 90f);
         if (!placed) {
-            a.move(0, 0, true, false, false);
+            // A current keeps pushing while we rise: swim back to the middle meanwhile.
+            if (p.isInWater()) {
+                Centering.swim(a, t, 90f, true);
+            } else {
+                a.setRotation(p.getYRot(), 90f);
+                a.move(0, 0, true, false, false);
+            }
             // Feet above where the new block's top will be: place it, clicking the top face of what we stood on.
             if (p.getY() > t.getY() + 1.02 && a.level().getBlockState(t).canBeReplaced()) {
                 BlockHitResult hit = new BlockHitResult(new Vec3(t.getX() + 0.5, t.getY(), t.getZ() + 0.5), Direction.UP, t.below(), false);
                 a.useItemOn(InteractionHand.MAIN_HAND, hit);
                 placed = true;
                 stepStart = tick;
+            } else if (tick - stepStart > 40 && !a.level().getFluidState(t).isEmpty()) {
+                // Over 0.4 deep the game swims instead of jumping, and a swimmer's feet never clear a whole block.
+                JsonObject d = new JsonObject();
+                d.addProperty("in_water", true);
+                d.addProperty("depth", Ser.round(a.level().getFluidState(t).getHeight(a.level(), t)));
+                throw RpcException.failed("not_placed", "the water at " + t.toShortString() + " is too deep to jump from: place a block "
+                        + "in the water next to you (action_place), step onto it and pillar from there, or stop the flow first", d);
             } else if (tick - stepStart > 40) {
                 throw RpcException.failed("not_placed", "could not jump high enough to place a block at " + t.toShortString()
                         + (p.getY() % 1 > 0.01 ? " (standing on a slab or path: step onto a full block first)" : ""));
@@ -118,6 +124,7 @@ public final class PillarTask implements TaskRunner.Task {
             return null;
         }
         a.stopMoving();
+        a.setRotation(p.getYRot(), 90f);
         if (tick - stepStart > 40) {
             if (a.level().getBlockState(t).canBeReplaced()) {
                 throw RpcException.failed("not_placed", "the block at " + t.toShortString() + " was not placed (protected area?)");
