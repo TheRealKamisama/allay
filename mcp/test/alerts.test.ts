@@ -20,6 +20,21 @@ describe("Alerts", () => {
     expect(a.take()).toBeUndefined();
   });
 
+  it("shows the real maximum health when a mod changed it", () => {
+    const a = new Alerts();
+    a.add("local", ev("damage", { amount: 0.5, health: 21.65, max_health: 23.5, source: "sourceberry_bush" }));
+    expect(a.take()).toContain("took 0.5 damage (sourceberry_bush), health now 21.7/23.5");
+    // Nothing is carried over to the next alert.
+    a.add("local", ev("damage", { amount: 1, health: 12, source: "fall" }));
+    expect(a.take()).toContain("health now 12/20");
+  });
+
+  it("does not print an impossible health when an older mod leaves the maximum out", () => {
+    const a = new Alerts();
+    a.add("local", ev("damage", { amount: 1.6, health: 23, source: "sourceberry_bush" }));
+    expect(a.take()).toContain("health now 23 (maximum not reported)");
+  });
+
   it("reports death first", () => {
     const a = new Alerts();
     a.add("local", ev("damage", { amount: 3, health: 0, source: "drown" }));

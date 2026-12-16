@@ -4,7 +4,7 @@ import { Alerts } from "./alerts.js";
 import { BridgeConnection } from "./bridge.js";
 import type { AllayConfig } from "./config.js";
 import { nativeTools } from "./native.js";
-import { buildProxiedTools, fail, type NativeTool, ok, type ToolContext, type ToolDef, type ToolResult } from "./tools.js";
+import { buildProxiedTools, fail, type NativeTool, ok, type ToolContext, type ToolDef, type ToolResult, withAlert } from "./tools.js";
 
 const INSTRUCTIONS = `Allay lets you observe and play modded Minecraft through structured data, with screenshots as a fallback.
 - Start with allay_status, then player_state, world_summary and player_inventory to orient yourself.
@@ -58,8 +58,7 @@ export class AllayMcpServer {
       const result = await this.run(name, args);
       // allay_events shows the events itself; anything else carries a one-line alert about urgent ones.
       const alert = this.alerts.take();
-      if (alert && name !== "allay_events") result.content.push({ type: "text", text: alert });
-      return result;
+      return alert && name !== "allay_events" ? withAlert(result, alert) : result;
     });
   }
 

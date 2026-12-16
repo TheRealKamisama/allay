@@ -64,6 +64,7 @@ public final class ServerEvents {
         o.addProperty("actor", bot.getGameProfile().getName());
         o.addProperty("amount", dev.allay.api.Ser.round(e.getNewDamage()));
         o.addProperty("health", dev.allay.api.Ser.round(bot.getHealth()));
+        o.addProperty("max_health", dev.allay.api.Ser.round(bot.getMaxHealth()));
         o.addProperty("source", e.getSource().getMsgId());
         if (e.getSource().getEntity() != null) o.addProperty("attacker", net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getSource().getEntity().getType()).toString());
         broadcast("bot_damage", o);

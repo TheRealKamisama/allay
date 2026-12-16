@@ -103,6 +103,18 @@ export function ok(value: unknown): ToolResult {
   return { content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }] };
 }
 
+/**
+ * Adds an alert below a result's own text, in the same block: a caller that joins or reorders content blocks then still
+ * finds the result first.
+ */
+export function withAlert(result: ToolResult, alert: string): ToolResult {
+  const content = [...result.content];
+  const last = content.at(-1);
+  if (last?.type === "text") content[content.length - 1] = { ...last, text: `${last.text}\n${alert}` };
+  else content.push({ type: "text", text: alert });
+  return { ...result, content };
+}
+
 export function fail(err: unknown): ToolResult {
   if (err instanceof RpcError) {
     const detail = err.data !== undefined ? ` ${JSON.stringify(err.data)}` : "";

@@ -98,6 +98,7 @@ final class ClientEvents {
             JsonObject o = new JsonObject();
             o.addProperty("amount", Ser.round(lastHealth - h));
             o.addProperty("health", Ser.round(h));
+            o.addProperty("max_health", Ser.round(p.getMaxHealth()));
             if (p.getLastDamageSource() != null) o.addProperty("source", p.getLastDamageSource().getMsgId());
             bridge.broadcast("damage", o);
         }
