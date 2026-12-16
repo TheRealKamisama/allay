@@ -247,7 +247,7 @@ public final class CombatBench {
                 FightTask.Order o = new FightTask.Order();
                 o.radius = 48;
                 o.maxTicks = LIMIT;
-                o.tactic = com.google.gson.JsonParser.parseString(System.getProperty("allay.combatTactic", "{}")).getAsJsonObject();
+                o.tactic = com.google.gson.JsonParser.parseString(new String(java.util.Base64.getDecoder().decode(System.getProperty("allay.combatTactic", "e30=")), java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
                 if (versus) o.eids = new java.util.LinkedHashSet<>(List.of(alive.get(0).getId()));
                 bot.tasks().start(new FightTask(bot, o), 130).whenComplete((v, e) -> {
                     report = v instanceof JsonObject j ? j : Json.obj("error", String.valueOf(e));

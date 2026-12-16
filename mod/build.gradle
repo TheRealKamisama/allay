@@ -43,7 +43,8 @@ neoForge {
             // combatBench may also be part of a scenario's name ("swarm", "engine" for no baseline).
             if (project.hasProperty('combatBench')) {
                 systemProperty 'allay.combatBench', project.property('combatBench')
-                systemProperty 'allay.combatTactic', project.findProperty('combatTactic') ?: '{}'
+                // Encoded: quotes do not survive the launcher's argument file.
+                systemProperty 'allay.combatTactic', (project.findProperty('combatTactic') ?: '{}').toString().bytes.encodeBase64().toString()
                 systemProperty 'allay.combatMob', project.findProperty('combatMob') ?: ''
                 systemProperty 'allay.combatGear', project.findProperty('combatGear') ?: ''
                 systemProperty 'allay.combatRounds', project.findProperty('combatRounds') ?: '6'
