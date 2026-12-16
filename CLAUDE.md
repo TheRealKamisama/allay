@@ -42,7 +42,10 @@ Client smoke test without a monitor: `xvfb-run -a ./gradlew runClient` in the ba
 through the title screen (`screen.click` on widget indexes) into a new world. The full agent path (MCP server over
 stdio → client bridge → world) is covered by `ALLAY_TOKEN_FILE=mod/run/config/allaymcp/client-token.txt node
 mcp/scripts/e2e-client.mjs` (run `npm run build` first). It creates a world and exercises reads, crafting, placing,
-inspection, blueprints, events and failure reporting. GameTest coordinates: relative y=0 is the structure block
+inspection, blueprints, events and failure reporting. `node mcp/scripts/e2e-actions.mjs [group]` (same token, in that
+world) then checks shafts, buried blocks, drops, full hands, placing, water, buckets, alerts and flight in arenas it builds
+with commands, plus Mekanism machines when that mod is installed. For one mod, give `runPackClient` an instance with only
+its jars and a small heap (`-PpackMemory=2500M`); the main dev machine cannot hold a heavy modpack. GameTest coordinates: relative y=0 is the structure block
 layer, so the template's floor is y=1 and feet stand at y=2.
 
 Play-testing against a real modpack: put the pack's files in an instance folder (mods/, config/, kubejs/ ...) outside
@@ -74,7 +77,7 @@ dev.allay
 ├─ exec/MainThread             per-side task queue drained in tick events with a time budget
 ├─ actor/                      Actor interface (client LocalPlayer via packets, server ServerPlayer via
 │                              game mode), PathFinder (A*), Inv helpers, tasks/ (move, mine, mine_many,
-│                              place, pillar, use_block, use_item, attack, collect, craft)
+│                              place, pillar, dig_down, fly, use_block, use_item, attack, collect, craft)
 ├─ api/                        method groups registered into RpcRegistry: common (player, world, registry,
 │                              recipes, action, menu) and server-only (bot, inspect = capabilities/NBT, admin)
 ├─ client/                     client-only: ClientBridge, ClientActor (+AgentInput), TextCapture and
@@ -138,13 +141,31 @@ dev.allay
 * Handlers never block: a long action returns `actor.tasks().start(task, timeout)` (`ActionApi.start`). One task per
   actor; starting another cancels the first. Tasks compose by ticking sub-tasks (MineTask → MoveTask/CollectTask).
 * Tasks fail with `RpcException.failed(reason, message)`; `reason` is a stable snake_case code agents can branch on.
-* Agent safety in `TaskRunner`/`ClientActor`: every task but a move stops with `low_air` below a quarter of the air; an
+* `MoveTask` fails fast. With a goal small enough to list it first checks that there is anywhere to stand (`buried` /
+  `nowhere_to_stand`, 0 nodes, `surface` above the target), and after 3000 nodes `PathFinder.closedOff` walks the moves
+  backwards from the goal: if that side is sealed it stops with `unreachable` + `closed_off`. Keep the two directions in
+  step: a new move in `neighbours` must stay within the height range `closedOff` scans. `AttackTask` opts out (`chase()`).
+* Breaking the block under the feet steps aside first; with no side to step to it fails with `would_fall`. `DigDownTask`
+  looks under and beside each block (`Landing`) and stops before caves and fluids. `FlyTask` only uses flight the game
+  already allows (`mayFly`), has its own air route (`PathFinder.findFlight`), and must not press jump twice within 7 ticks
+  (that toggles flight off). `AllayBot.tick` copies the vertical flight of `LocalPlayer.aiStep`.
+* A task that leaves a `MoveTask` before it is done must call `stopMoving()`: the walk keys stay pressed otherwise. Never click
+  a block the client still sees as air (`no_block`): Mekanism disconnects a client that gets a menu before its block.
+* Pickup is judged by boxes, as the game does it (`MoveTask.inPickupRange`), never by block cells: a drop at the far edge of
+  the next cell is out of range. Give up on a drop after one walk, or the task spins until its timeout.
+* `BlockUse` tells from overridden hooks whether a block reacts to a click or an item takes it first; use it instead of
+  matching ids. A bucket does nothing through `useItemOn`: `UseBlockTask` falls through to `useItem` like the game does, and
+  checks the line of sight first.
+* Water deeper than 0.4 cannot be jumped from (the game swims), so `PillarTask` reports it; `Centering` swims against currents.
+* Agent safety in `TaskRunner`/`ClientActor`: every task fails with `dead` while the player is dead,
+  every task but a move stops with `low_air` below a quarter of the air; an
   idle client actor treads water. The MCP server (`mcp/src/alerts.ts`) appends one `ALERT` line about damage, low air
   or death to the next tool result, so agents that never poll events still notice.
 * Mining judges progress, not time: `Actor.breakProgress()` (client: `MultiPlayerGameModeAccessor`). Modpack items can
   have zero or negative break speed (OceanBlock 2's Barrel Smasher), so a stalled break switches to a harmless item
   before failing with `not_breaking`. Drops that sink or drift away are reported as `drops_lost`.
-* Menu moves are judged after the server answered (`MenuSettleTask`): AE2 and other mods move shift-clicked items only
+* Menu moves are judged after the server answered (`MenuSettleTask`): a client first shows its own guess, which can be wrong
+  both ways, and an accepted click is never confirmed, so it waits for the tab-list latency plus 7 quiet ticks. AE2 and other mods move shift-clicked items only
   server-side. Ghost/filter slots ignore plain container clicks; `screen.click` with `slot` goes through the mod's screen.
   `MenuInfo` marks slots `ghost` / `display` / `output` by class name.
 * `recipes.for` takes fluid ids too (the index records fluids under `fluid`/`id` keys, fluid tags, compound ingredients and

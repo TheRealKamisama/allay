@@ -17,6 +17,10 @@ x=-525, z=861 was dug to about y=50 and then filled with cobblestone (`action.pi
 up under the feet). A second shaft, around x=-509, z=839, was broken one block at a time down to about
 y=1. There is still no flight control; see section 6.
 
+> **Status (2026-12-16, later).** The fixes that sections 8 to 18 call "applied" were never committed: this document arrived
+> without them, and no branch holds them. All sections have since been implemented from scratch, some differently, and tested.
+> Where a section's "Fix status" and [Resolution](#resolution-2026-12-16) disagree, the Resolution is right.
+
 ## 1. Mining the floor of a one-block shaft returns `no_path`
 
 **What the player was trying to do.** Dig straight down toward diamond ore that `world.find` had already
@@ -776,3 +780,37 @@ normal Mekanism port geometry, not an Allay placement or energy bug.
   error detail and the `reachClear`/`inside_player` fix reach it only after the mod is rebuilt and the
   game restarted. The MCP process that ran the session also predates the rebuilt `mcp/dist`; restart
   it to get the alert ordering/fallback changes. The code changes were left uncommitted.
+
+## Resolution (2026-12-16)
+
+Tests: `TerrainGameTests` (16 in-world tests; 32 in total pass), `mcp` unit tests (38 pass), and
+`mcp/scripts/e2e-actions.mjs` against a real client: 47 checks with Mekanism and Mekanism Generators installed.
+
+| Section | Result |
+| --- | --- |
+| 1 | `action.mine` on the floor of a shaft fails at once with `would_fall` (how far, into what). On a bridge it still steps aside. New `action.dig_down` digs a shaft as one task and stops before caves, fluids, bedrock and blocks that need a better tool. |
+| 2 | A buried target fails with `buried`, 0 nodes and the `surface` above it. `mine_many` mines what it can get to, lists the rest under `unreachable`, gives up on a patch rather than on each block of it, and takes `approach`. The out-of-reach text no longer suggests `approach=true`. |
+| 3 | With every slot full, `item: "empty"` merges the held stack into others, else clicks with a stack that leaves the click to the block (`hand_note`). Only when nothing but tools is left does it fail, naming the held item. |
+| 4 | **Cause not confirmed.** A furnace that opens answers `SUCCESS` or `CONSUME`. In vanilla and NeoForge only `Wolf` returns `SUCCESS_NO_ITEM_USED`, and no class found in the kitchen-sink pack explains it either, so some mod's click handler on that server is the likely source. `PlaceTask` already sneaked at furnaces. It now retries once at another neighbour with a longer sneak, closes a GUI that opened instead, and names the clicked block. A GameTest replays the exact answer with an event handler. |
+| 5, 8 | Pickup is judged by the game's own boxes; a drop out of reach is given up after one walk and listed in `items_left` with `why`. `progress()` names the drop. The GameTest hangs on the old code. |
+| 6 | `player.state` has `may_fly` and `flying`. New `action.fly_to` (with `land`) flies around obstacles, also down a 1x1 shaft. It never grants flight. |
+| 7 | Both scripts use `fileURLToPath`. Not run on Windows. |
+| 9, 11 | Damage events carry `max_health`; the alert prints it, and follows the result in the same text block. |
+| 10, 12 | `menu.transfer` checks the slot's rules (`slot_refused`, `slot_full`, `slot_occupied`), waits for the latency plus 7 quiet ticks, then reports `moved` or fails with `not_moved`. Here the infuser's client side already refused slots 0 to 2, so the late correction was tested with a simulated lagging server, not over a network. |
+| 13 | Centring swims against the current with thrust in proportion to the distance; full thrust, as proposed, overshot and failed. In water deeper than 0.4 blocks the game swims instead of jumping, so no pillar can be started there: it now says so and what to do instead. |
+| 14 | The move model was right. A goal whose own side is sealed is recognised after 3,000 nodes (`closed_off`) instead of 40,000. |
+| 15 | Buckets fall through to `Item.use`, as in the game. The line of sight is checked first, so a full bucket is never poured on the wrong block (`not_in_sight`). |
+| 16 | Not an Allay bug. Tasks of a dead player now fail with `dead`, and the death alert says to respawn soon. |
+| 17 | `not_placed` names the result, the item, the clicked block and face, and hints at multi-block machines. |
+| 18 | Steps two blocks aside, judged by the real bounding box, and tries twice. |
+| 19 | Nothing to change. |
+
+Found while testing, and fixed:
+
+* `MineTask`, `PlaceTask` and `UseBlockTask` started work as soon as the block came into reach, with the walk keys still
+  pressed. A player who had stepped off the block to break walked back onto it and fell with it.
+* `action.use_block` clicked blocks the client saw as air and answered ok. With Mekanism, clicking a machine before the client
+  had received it disconnected the client. It now waits briefly for the block and then fails with `no_block`.
+
+Not tested: the full modpack (the test machine lacks the memory; only the water, bucket, alert and flight checks ran in it
+before it was stopped), a dedicated server with real network latency, and Windows.
