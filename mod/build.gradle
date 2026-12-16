@@ -38,6 +38,14 @@ neoForge {
         gameTestServer {
             type = "gameTestServer"
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            // Tuning runs of the combat engine (dev.allay.gametest.CombatBench):
+            //   ./gradlew runGameTestServer -PcombatBench=all [-PcombatRounds=10] [-PcombatTactic='{"shield": false}']
+            // combatBench may also be part of a scenario's name ("swarm", "engine" for no baseline).
+            if (project.hasProperty('combatBench')) {
+                systemProperty 'allay.combatBench', project.property('combatBench')
+                systemProperty 'allay.combatTactic', project.findProperty('combatTactic') ?: '{}'
+                systemProperty 'allay.combatRounds', project.findProperty('combatRounds') ?: '6'
+            }
         }
 
         // Dev client inside a modpack instance, for play-testing against real mods:
