@@ -2,12 +2,13 @@
 // End-to-end smoke test through the real MCP server (stdio), the way an agent uses Allay.
 // Needs a running dev client (`xvfb-run -a ./gradlew runClient`) and `npm run build`.
 //   ALLAY_TOKEN_FILE=../mod/run/config/allaymcp/client-token.txt node scripts/e2e-client.mjs
+import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const transport = new StdioClientTransport({
   command: process.execPath,
-  args: [new URL('../dist/index.js', import.meta.url).pathname],
+  args: [fileURLToPath(new URL('../dist/index.js', import.meta.url))],
   env: { ...process.env },
   stderr: 'inherit',
 });

@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
@@ -32,7 +33,7 @@ if (process.argv[2] === 'call') {
   await client.connect(
     new StdioClientTransport({
       command: process.execPath,
-      args: [new URL('../dist/index.js', import.meta.url).pathname],
+      args: [fileURLToPath(new URL('../dist/index.js', import.meta.url))],
       env: { ...process.env },
       stderr: 'inherit',
     }),
