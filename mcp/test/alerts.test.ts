@@ -35,6 +35,17 @@ describe("Alerts", () => {
     expect(a.take()).toContain("health now 23 (maximum not reported)");
   });
 
+  it("names the attacker and what the guard did", () => {
+    const a = new Alerts();
+    a.add("local", ev("damage", { amount: 3, health: 17, source: "arrow", attacker: "minecraft:skeleton" }));
+    a.add("local", ev("damage", { amount: 4, health: 13, source: "player", attacker: "player Alex" }));
+    a.add("local", ev("guard_done", { outcome: "cleared", cause: "minecraft:skeleton", kills: { "minecraft:skeleton": 2 }, damage_taken: 7 }));
+    const t = a.take()!;
+    expect(t).toContain("minecraft:skeleton (arrow), player Alex");
+    expect(t).toContain("your guard fought: minecraft:skeleton: cleared, 2 killed, 7 damage taken");
+    expect(a.take()).toBeUndefined();
+  });
+
   it("reports death first", () => {
     const a = new Alerts();
     a.add("local", ev("damage", { amount: 3, health: 0, source: "drown" }));

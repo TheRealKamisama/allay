@@ -1,7 +1,7 @@
 import type { BridgeEvent } from "./bridge.js";
 
 /**
- * Urgent happenings (damage, low air, death) and messages other players address to the agent, collected between tool
+ * Urgent happenings (damage, low air, death, fights of the guard) and messages other players address to the agent, collected between tool
  * calls, so the next tool result can carry a short alert. An agent that is busy planning or crafting then learns it is
  * drowning, or that someone whispered to it, without polling allay_events.
  */
@@ -14,6 +14,8 @@ export class Alerts {
   private lowAir?: { air: number; max: number };
   private died = false;
   private connection = "";
+  /** What combat_guard did by itself, newest last. */
+  private guard: string[] = [];
   private messages: { from: string; trust: string; kind: string; text: string; bot?: string }[] = [];
 
   add(connection: string, ev: BridgeEvent): void {
@@ -21,12 +23,16 @@ export class Alerts {
     if (ev.type === "damage") {
       this.damage += Number(d.amount ?? 0);
       this.hits++;
-      const src = typeof d.source === "string" ? d.source : "unknown";
+      const kind = typeof d.source === "string" ? d.source : "unknown";
+      // Who did it, when known: "player Alex", "minecraft:skeleton (arrow)".
+      const src = typeof d.attacker !== "string" ? kind : d.attacker.startsWith("player ") ? d.attacker : `${d.attacker} (${kind})`;
       this.sources.set(src, (this.sources.get(src) ?? 0) + 1);
       if (typeof d.health === "number") this.health = d.health;
       if (typeof d.max_health === "number") this.maxHealth = d.max_health;
     } else if (ev.type === "low_air") {
       this.lowAir = { air: Number(d.air ?? 0), max: Number(d.max ?? 300) };
+    } else if (ev.type === "guard_done") {
+      this.guard.push(guardText(d));
     } else if (ev.type === "death") {
       this.died = true;
     } else if ((ev.type === "chat" && d.addressed === true) || ev.type === "chat_to_bot") {
@@ -72,7 +78,7 @@ export class Alerts {
   }
 
   private takeUrgent(): string | undefined {
-    if (!this.hits && !this.lowAir && !this.died) return undefined;
+    if (!this.hits && !this.lowAir && !this.died && this.guard.length === 0) return undefined;
     const parts: string[] = [];
     if (this.died) parts.push("you DIED (screen_get shows the Respawn button; press it soon, some servers drop players who stay dead)");
     if (this.hits) {
@@ -80,6 +86,10 @@ export class Alerts {
       parts.push(`took ${round1(this.damage)} damage (${by})${this.healthNow()}`);
     }
     if (this.lowAir && !this.died) parts.push(`air low (${this.lowAir.air}/${this.lowAir.max}): get your head above water`);
+    if (this.guard.length) {
+      const more = this.guard.length > 3 ? ` (+${this.guard.length - 3} earlier)` : "";
+      parts.push(`your guard fought${more}: ${this.guard.slice(-3).join(", ")} (combat_status has the report)`);
+    }
     const where = this.connection && this.connection !== "local" ? ` [${this.connection}]` : "";
     this.damage = 0;
     this.hits = 0;
@@ -88,8 +98,16 @@ export class Alerts {
     this.maxHealth = undefined;
     this.lowAir = undefined;
     this.died = false;
+    this.guard = [];
     return `ALERT since your last call${where}: ${parts.join("; ")}. Details: allay_events.`;
   }
+}
+
+/** "minecraft:zombie: cleared, 2 killed, 3.5 damage taken". */
+function guardText(d: Record<string, unknown>): string {
+  const kills = Object.values((d.kills ?? {}) as Record<string, number>).reduce((a, b) => a + Number(b), 0);
+  const taken = Number(d.damage_taken ?? 0);
+  return `${d.cause ?? "attacker"}: ${d.outcome ?? "over"}${kills ? `, ${kills} killed` : ""}${taken ? `, ${round1(taken)} damage taken` : ""}`;
 }
 
 function round1(n: number): number {

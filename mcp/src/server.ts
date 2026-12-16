@@ -11,6 +11,10 @@ const INSTRUCTIONS = `Allay lets you observe and play modded Minecraft through s
 - Tools appear when a game client or server bridge is connected; if none are listed, the game may not be running.
 - Prefer high-level tools (craft_plan, action_move_to, action_mine, action_mine_many, menu_craft, build_blueprint)
   over many low-level steps, and check each result before continuing. Long actions return when finished.
+- You are too slow to fight blow by blow: combat_fight fights at game speed under a tactic you choose, and combat_guard
+  defends you during and between your calls (turn it on before exploring, mining or building at night). Before a boss or
+  elite: combat_equip, combat_scan (odds, weapons, notes), read up on it and on modded weapons (item_info, knowledge_search), then
+  combat_fight with a tactic; watch combat_status and change it with combat_adjust while the fight goes on.
 - For unfamiliar mods, read knowledge_search (guide books, quests), recipes_for and item_info before acting.
   Inspect machines with world_inspect (items, fluids, energy, NBT) or menu_get after action_use_block.
 - Mod GUIs that menu_* tools can't drive: screen_get shows widgets and text, then screen_click / screen_type.
