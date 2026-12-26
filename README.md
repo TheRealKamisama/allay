@@ -63,7 +63,7 @@ names use `_` instead of `.`.
 
 ## Quick start
 
-1. Install `allaymcp-<version>.jar` (from Releases or `mod/build/libs`) in your NeoForge 1.21.1 instance.
+1. Install `allaymcp-<version>.jar` (from Releases or `mod/build/libs`) in your Minecraft 1.21.1 instance with NeoForge 21.1.262 or newer.
 2. Start the game once. The client bridge listens on `ws://127.0.0.1:25580/allay` and writes its token to
    `<game dir>/config/allaymcp/client-token.txt`.
 3. Build and register the MCP server:

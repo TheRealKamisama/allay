@@ -30,6 +30,9 @@ npm ci && npm run build    # dist/index.js
 npm test                   # vitest (mock bridge, planner)
 ```
 
+The mod is developed against `neo_version` but accepts `neo_version_min` and up (`mod/gradle.properties`). Code must only use
+APIs that exist in the minimum: before a release, run `./gradlew build runGameTestServer -Pneo_version=<neo_version_min>`.
+
 `runServer` needs `run/eula.txt`, and accepting Mojang's EULA is the **user's** decision, so never write it
 yourself. Automated in-world verification uses `runGameTestServer` instead. The GameTests live in
 `dev.allay.gametest`: they start the server bridge on an ephemeral port (`ServerBridge.startForTests`) and
